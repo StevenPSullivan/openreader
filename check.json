@@ -1,5 +1,5 @@
 {
-  "revision": "2ccdfe39c9ef815f939c990212adf5db1a783ce0",
+  "revision": "9cc94c2fe452ddc3e1f038861bcf45f576369c24",
   "project": "compute-worker",
   "tests": [
     "packages/compute-worker/tests/compute/algorithms/pdf-line-reading-order.test.ts",
