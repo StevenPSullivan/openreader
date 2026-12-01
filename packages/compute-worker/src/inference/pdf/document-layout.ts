@@ -317,9 +317,9 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   };
 
   // A label drawn as words of one size, each within its height of the next on
-  // its baseline with no run set between them (as a mark is), is taken as one
-  // run: its words, left to right. Words of its size further along its line
-  // make it a line of text, so each word stands alone.
+  // its baseline with no run beside it set between them (as a mark is), is
+  // taken as one run: its words, left to right. Words of its size further
+  // along its line make it a line of text, so each word stands alone.
   const labelOf = cachedPerRun((run): PdfTextItem[] => {
     const group = groupOf.get(run)!;
     const reach = run.height + ROUNDING;
@@ -327,7 +327,8 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     const nothingBetween = (first: PdfTextItem, second: PdfTextItem) => {
       const [from, to] = [first.x + first.width - ROUNDING, second.x + ROUNDING];
       return groupsNear(run).every((near) => across(near, from, to)
-        .every((other) => other.x < from || other.x + other.width > to));
+        .every((other) => other.x < from || other.x + other.width > to
+          || verticalOverlap(other, run) <= 0));
     };
     const before = (word: PdfTextItem) => across(group, word.x - reach, word.x)
       .find((other) => other.x < word.x && ofSize(other) && nothingBetween(other, word));

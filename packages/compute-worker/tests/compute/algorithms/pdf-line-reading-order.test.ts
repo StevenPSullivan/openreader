@@ -265,6 +265,14 @@ describe('PDF line reading order', () => {
       line(72, 500, ['Row', 20, 0, 36]), line(113, 500, ['B', 20, 0, 13]), line(200, 500, ['60 kPa', 10.5, 0, 31.7]),
       line(250, 500, ['Closed', 10.5, 0, 31.7]),
     ], 'table')[0]!.items.map((item) => item.text)).toEqual(['A', '40 kPa', 'Open', 'Hourly', 'Row', 'B', '60 kPa', 'Closed']);
+    // Also above a row whose short entry falls between the label's words.
+    expect(readAtRenderScale([
+      line(72, 512.5, ['A', 10, 0, 7]), line(130, 512.2, ['40 kPa', 10.3, 0, 27.2]), line(161, 512.4, ['Open', 9.5, 0, 22]),
+      line(200, 512.3, ['Hourly', 9.5, 0, 31.7]),
+      line(72, 500, ['Row', 20, 0, 30]), line(113, 500, ['B', 20, 0, 13]), line(200, 500, ['60 kPa', 10.5, 0, 31.7]),
+      line(250, 500, ['Closed', 10.5, 0, 31.7]),
+      line(104, 484, ['9', 10.5]),
+    ], 'table')[0]!.items.map((item) => item.text)).toEqual(['A', '40 kPa', 'Open', 'Hourly', 'Row', 'B', '60 kPa', 'Closed', '9']);
     // Cells of one size more than their height apart are not one label.
     expect(readAtRenderScale([
       line(96.4, 513.26, ['40 kPa', 16.45, 0, 39.24]), line(139.74, 513.11, ['Open', 16.25, 0, 61.5]),
