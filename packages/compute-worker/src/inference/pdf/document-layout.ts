@@ -120,6 +120,57 @@ function cachedPerRun<T>(compute: (run: PdfTextItem) => T): (run: PdfTextItem) =
   };
 }
 
+// Runs of one size and font metrics (their baseline at one share of their
+// height) on one baseline that touch within rounding are pieces of one run, as
+// pdf.js may split a string, such as a note number at its brackets, unless
+// another run on the line starts where the next piece does, as a letter and
+// its accent drawn at one origin do. Returns each run they make up, mapped to
+// its pieces left to right.
+function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
+  const joined = new Map<PdfTextItem, PdfTextItem[]>();
+  const located = items.filter((run) => baselineOf(run) !== undefined);
+  const byX = [...located].sort((a, b) => a.x - b.x);
+  // Another run than these pieces starts where the run does, on its line.
+  const sharesStart = (run: PdfTextItem, pieces: PdfTextItem[]) => {
+    let low = 0;
+    let high = byX.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (byX[middle]!.x < run.x - ROUNDING) low = middle + 1;
+      else high = middle;
+    }
+    for (let index = low; index < byX.length && byX[index]!.x <= run.x + ROUNDING; index += 1) {
+      const other = byX[index]!;
+      if (other !== run && !pieces.includes(other)
+        && Math.abs(baselineOf(other)! - baselineOf(run)!) <= LINE_TOLERANCE) return true;
+    }
+    return false;
+  };
+  located.sort((a, b) => a.height - b.height || a.baselineShare! - b.baselineShare! || baselineOf(a)! - baselineOf(b)!);
+  for (let start = 0; start < located.length;) {
+    const first = located[start]!;
+    let end = start + 1;
+    while (end < located.length && located[end]!.height === first.height
+      && located[end]!.baselineShare === first.baselineShare
+      && baselineOf(located[end]!)! - baselineOf(first)! <= ROUNDING) end += 1;
+    const band = located.slice(start, end).sort((a, b) => a.x - b.x);
+    start = end;
+    for (let index = 0; index < band.length;) {
+      const pieces = [band[index]!];
+      let right = pieces[0]!.x + pieces[0]!.width;
+      for (index += 1; index < band.length && Math.abs(band[index]!.x - right) <= ROUNDING
+        && !sharesStart(band[index]!, pieces); index += 1) {
+        pieces.push(band[index]!);
+        right = Math.max(right, band[index]!.x + band[index]!.width);
+      }
+      if (pieces.length > 1) {
+        joined.set({ ...pieces[0]!, text: pieces.map((piece) => piece.text).join(''), width: right - pieces[0]!.x }, pieces);
+      }
+    }
+  }
+  return joined;
+}
+
 // Reads runs line by line. A line is the runs on one baseline, so runs of
 // different sizes or fonts on it, such as an inline citation or a larger table
 // value, read in place by x, and a run tall enough to reach into the line
@@ -128,15 +179,20 @@ function cachedPerRun<T>(compute: (run: PdfTextItem) => T): (run: PdfTextItem) =
 // clipped by the top page edge is read by its true box. Runs whose baseline is
 // unknown, as on a rotated page, keep the top order.
 function sortReadingOrder(items: PdfTextItem[]): PdfTextItem[] {
+  // Each run made of pieces reads as one, in its leftmost piece's place.
+  const joined = joinPieces(items);
+  const runOf = new Map<PdfTextItem, PdfTextItem | undefined>();
+  for (const [run, pieces] of joined) pieces.forEach((piece, index) => runOf.set(piece, index === 0 ? run : undefined));
   const originals = new Map<PdfTextItem, PdfTextItem>();
-  const runs = items.map((run) => {
+  const runs = items.flatMap((run) => (runOf.has(run) ? (runOf.get(run) ? [runOf.get(run)!] : []) : [run])).map((run) => {
     if (!run.clippedShare) return run;
     const unclipped = { ...run, y: run.y - run.height * run.clippedShare };
     originals.set(unclipped, run);
     return unclipped;
   });
-  const ordered = readByLines(runs, (run) => originals.get(run) ?? run);
-  return originals.size === 0 ? ordered : ordered.map((run) => originals.get(run) ?? run);
+  const read = readByLines(runs, (run) => originals.get(run) ?? run);
+  const ordered = originals.size === 0 ? read : read.map((run) => originals.get(run) ?? run);
+  return joined.size === 0 ? ordered : ordered.flatMap((run) => joined.get(run) ?? [run]);
 }
 
 // `drawn` gives a run's box as drawn, clipped or not.

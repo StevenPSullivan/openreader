@@ -431,15 +431,17 @@ describe('PDF line reading order', () => {
     }
     // A cap that reaches no line, raised on tight leading or set low on tight
     // leading, keeps the lines kerned into it in order: line one, which it does
-    // not open, does not join it, nor are its runs marks of it.
+    // not open, does not join it, nor are its runs marks of it. Each line's
+    // two words are set a narrow space apart.
+    const words = (x: number, baseline: number, first: string, second: string) => [
+      ...line(x, baseline, [first, 12]), ...line(x + first.length * 6 + 1.5, baseline, [second, 12])];
     for (const [leading, size, shift, width] of [[10, 19, -1.5, 28.5], [11, 24, 1.5, 12]]) {
-      const words = ['nce ', 'the.', 'bell', 'rang', 'and ', 'all.'];
       expect(runOrder([
         line(72, 474 - leading - shift, ['O', size, 0, width]),
-        line(72 + width, 474, [words[0]!, 12], [words[1]!, 12]),
-        line(72 + width, 474 - leading, [words[2]!, 12], [words[3]!, 12]),
-        line(72, 474 - leading * 2, [words[4]!, 12], [words[5]!, 12]),
-      ])).toEqual([words[0], words[1], 'O', ...words.slice(2)]);
+        words(72 + width, 474, 'nce', 'the.'),
+        words(72 + width, 474 - leading, 'bell', 'rang'),
+        words(72, 474 - leading * 2, 'and', 'all.'),
+      ])).toEqual(['nce', 'the.', 'O', 'bell', 'rang', 'and', 'all.']);
     }
     // A cap set low that reaches no line, beside the rest of its word set a
     // little larger than the line, on usual and tight leading: the first line
@@ -546,6 +548,23 @@ describe('PDF line reading order', () => {
       ...line(72, 600, ['Caf', 12]), ...line(90, 600.85, ['́', 12, 0, 3.6]), ...line(90, 600, ['E', 12, 0, 7.2]),
       ...line(100, 600, ['was open.', 12]),
     ]])).toEqual(['Caf', '́', 'E', 'was open.']);
+  });
+
+  test('reads a run drawn in touching pieces as that run', () => {
+    // A note number drawn in pieces at the end of a line, as a browser prints
+    // "[15]": its closing bracket follows no word but reads with the rest.
+    expect(runOrder([
+      line(72, 700, ['as atmospheric CO2', 12, 0, 110]),
+      [...line(72, 686, ['levels increase.', 12, 0, 88]), ...line(160, 690.75, ['[', 9.6, 0, 3.2], ['15', 9.6, 0, 9.6], [']', 9.6, 0, 3.2])],
+      line(72, 672, ['The next line follows.', 12]),
+    ])).toEqual(['as atmospheric CO2', 'levels increase.', '[', '15', ']', 'The next line follows.']);
+    // A first line beside a drop cap, in touching pieces or in one run, reads the same.
+    const beside = (first: TextItem[]) => runOrder([
+      line(72, 465.5, ['O', 19, 0, 28.5]), first,
+      line(100.5, 464, ['bell', 12], ['rang', 12]), line(72, 454, ['and ', 12], ['all.', 12]),
+    ]);
+    expect(beside(line(100.5, 474, ['nce ', 12], ['the.', 12]))).toEqual(['O', 'nce ', 'the.', 'bell', 'rang', 'and ', 'all.']);
+    expect(beside(line(100.5, 474, ['nce the.', 12]))).toEqual(['O', 'nce the.', 'bell', 'rang', 'and ', 'all.']);
   });
 
   test('uses baselines only on upright pages and for horizontal runs', () => {
@@ -683,8 +702,16 @@ describe('PDF line reading order', () => {
       ['table', [['a', 108, 99.36, 63.21, 20.91, 0.905], ['d', 385.62, 109.19, 18.27, 15.23, 0.905], ['c', 269.47, 104.24, 57.68, 15.52, 0.905], ['b', 172.2, 111.57, 15.78, 13.15, 0.905]]],
       // A drop cap begins its own line, on a third layout.
       ['table', [['a1', 108, 376.33, 11.01, 9.18, 0.91], ['b1', 132.4, 380.99, 61.2, 13.97, 0.91], ['c1', 194.9, 375.86, 5.85, 9.76, 0.9]]],
+      // A line level with a run that may be a drop cap does not join its line.
+      ['text', [['a', 108, 280.67, 26.22, 7.37, 0.7], ['b', 457.11, 278.64, 62.77, 11.44, 0.7], ['c', 108, 277.97, 86.2, 22.34, 1], ['d', 457.11, 286.29, 70.44, 20.01, 0.7], ['e', 529.73, 289.01, 46.73, 16.13, 0.7]]],
       // Runs at one x on a baseline keep the top order.
       ['text', [['a', 108, 240.46, 81.21, 12.86, 0.7], ['b', 108, 240.73, 14.27, 11.89, 0.7]]],
+      // Touching runs of one size in two fonts, as in a formula, are not one run.
+      ['text', [['a', 555.93, 307.28, 10.04, 10.46, 0.694], ['b', 571.61, 308.75, 9.96, 14.94, 0.75], ['c', 733.28, 306.69, 9.34, 10.46, 0.75], ['d', 742.62, 307.28, 6.22, 10.46, 0.694]]],
+      // A note number in pieces, the first narrower than rounding, is one run.
+      ['text', [['a', 108, 374.23, 82.53, 14.8, 0.905], ['b', 194.54, 374.23, 145.62, 14.8, 0.905], ['c', 108, 383.23, 0.86, 9.87, 0.905], ['d', 108.75, 383.23, 2.14, 9.87, 0.905], ['e', 111.17, 383.23, 2.93, 9.87, 0.905], ['f', 126.07, 388.2, 69.42, 14.8, 0.905]]],
+      // An accent in two pieces at its letter's origin reads after the letter, in its first piece's place.
+      ['table', [['c', 306.81, 369.52, 2.33, 18.4, 1], ['a', 303.3, 369.52, 11.04, 18.4, 1], ['b', 303.3, 369.52, 3.19, 18.4, 1]]],
     ];
     for (const [label, runs] of cases) {
       const items = runs.map(([text, x, y, width, height, baselineShare]) => ({ text, x, y, width, height, baselineShare }));
