@@ -109,6 +109,7 @@ describe('PDF line reading order', () => {
       line(72, 513, ['Alder', 12]), line(192, 513, ['North', 10]), line(312, 513, ['Active', 12]),
       line(72, 502, ['Birch', 12]), line(230, 502, ['50', 24]), line(312, 502, ['Closed', 12]),
     ], 'table')[0]!.items.map((item) => item.text);
+    expect([...tight].sort()).toEqual(['50', 'Active', 'Alder', 'Birch', 'Closed', 'North']);
     const upperRow = ['Alder', 'North', 'Active'].map((cell) => tight.indexOf(cell));
     expect(upperRow).toEqual([...upperRow].sort((a, b) => a - b));
     expect(Math.min(tight.indexOf('Birch'), tight.indexOf('Closed'))).toBeGreaterThan(Math.max(...upperRow));
@@ -139,6 +140,7 @@ describe('PDF line reading order', () => {
       line(72, 513, ['Alder', 8]), line(192, 513, ['North', 8]), line(312, 513, ['Active', 8]),
       line(72, 501, ['Birch', 18]), line(230, 501, ['50', 20]), line(312, 501, ['Closed', 18]),
     ], 'table')[0]!.items.map((item) => item.text);
+    expect([...reaching].sort()).toEqual(['50', 'Active', 'Alder', 'Birch', 'Closed', 'North']);
     expect(Math.min(reaching.indexOf('Birch'), reaching.indexOf('Closed')))
       .toBeGreaterThan(Math.max(...['Alder', 'North', 'Active'].map((cell) => reaching.indexOf(cell))));
   });

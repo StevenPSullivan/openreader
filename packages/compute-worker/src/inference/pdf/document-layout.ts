@@ -174,7 +174,7 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   // Every rule below relates runs whose boxes or baselines meet. So a run is
   // compared only with the baselines, top to bottom, that lie within the
   // tallest extent (box and baseline) of its own; a baseline's runs are within
-  // the line tolerance of its first.
+  // the line tolerance and rounding of its first.
   const extent = (run: PdfTextItem) => {
     const baseline = baselineOf(run)!;
     return { top: Math.min(run.y, baseline), bottom: Math.max(run.y + run.height, baseline) };
@@ -190,7 +190,7 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     let high = groups.length;
     while (low < high) {
       const middle = (low + high) >> 1;
-      if (groupBaselines[middle]! < top - tallest - LINE_TOLERANCE) low = middle + 1;
+      if (groupBaselines[middle]! < top - tallest - LINE_TOLERANCE - ROUNDING) low = middle + 1;
       else high = middle;
     }
     const found: PdfTextItem[][] = [];
