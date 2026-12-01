@@ -22,6 +22,9 @@ export type {
  * version is added here rather than replacing the old one.
  */
 export const PDF_PARSER_VERSIONS = [
+  // Reads text in mixed font sizes line by line, with superscripts, note
+  // numbers and drop caps beside the words they belong to.
+  'pp-doclayoutv3-onnx@800+pdfjs@4.8.69+graphic-text-v1+line-order-v1',
   // Keeps selectable text inside detected tables, charts and figures (#243).
   'pp-doclayoutv3-onnx@800+pdfjs@4.8.69+graphic-text-v1',
   'pp-doclayoutv3-onnx@800+pdfjs@4.8.69',

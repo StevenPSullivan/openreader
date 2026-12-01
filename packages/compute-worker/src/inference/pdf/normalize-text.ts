@@ -47,6 +47,9 @@ export function normalizeTextItemsForLayout(
   viewport: ViewportLike,
   styles: Record<string, TextStyleLike> = {},
 ): PdfTextItem[] {
+  // Baselines run along the viewport's x axis only on an upright page.
+  const [a = 1, b = 0, c = 0, d = -1] = viewport.transform.map(Number);
+  const upright = a > 0 && b === 0 && c === 0 && d < 0;
   return items
     .filter((item) => {
       if (!(typeof item.str === 'string' && item.str.trim().length > 0)) return false;
@@ -75,13 +78,21 @@ export function normalizeTextItemsForLayout(
       // viewport coordinates first, then adjust upward using font ascent,
       // which matches how pdf.js positions glyph runs in its text layer.
       const x = Math.max(0, origin.x);
-      const y = Math.max(0, origin.y - topOffset);
+      const top = origin.y - topOffset;
       return {
         text: item.str,
         x,
-        y,
+        y: Math.max(0, top),
         width,
         height,
+        // The box locates the baseline only for a horizontal run on an upright
+        // page, not for vertical writing. A box clamped to the top page edge also
+        // records how far it was moved down, as a share of its height, so its
+        // true box can be read.
+        ...(upright && Number(item.transform[1] ?? 0) === 0 && item.dir !== 'ttb' ? {
+          baselineShare: topOffset / height,
+          ...(top < 0 ? { clippedShare: -top / height } : {}),
+        } : {}),
       };
     });
 }

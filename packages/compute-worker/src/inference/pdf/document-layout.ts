@@ -6,6 +6,12 @@ export interface PdfTextItem {
   y: number;
   width: number;
   height: number;
+  // Where the baseline crosses the box as drawn (before any clipping), as a
+  // share of its height from the top, when it is known.
+  baselineShare?: number;
+  // How far the box was moved down to the top page edge, as a share of its
+  // height, when its top was clipped there.
+  clippedShare?: number;
 }
 
 export interface LayoutRegion {
@@ -47,12 +53,471 @@ function contains(region: LayoutRegion, item: PdfTextItem): boolean {
   return c.x >= region.bbox[0] && c.x <= region.bbox[2] && c.y >= region.bbox[1] && c.y <= region.bbox[3];
 }
 
+const baselineOf = (item: PdfTextItem) => (
+  item.baselineShare === undefined ? undefined : item.y + item.height * item.baselineShare
+);
+// Upstream reads boxes whose tops are this close as one line; runs whose
+// baselines are this close share one.
+const LINE_TOLERANCE = 2;
+const topsMatch = (a: PdfTextItem, b: PdfTextItem) => Math.abs(a.y - b.y) <= LINE_TOLERANCE;
+const byTop = (a: PdfTextItem, b: PdfTextItem) => (topsMatch(a, b) ? a.x - b.x : a.y - b.y);
+const middleOf = (item: PdfTextItem) => item.y + item.height / 2;
+const widest = (runs: PdfTextItem[]) => runs.reduce((a, b) => (b.width > a.width ? b : a));
+const gapBetween = (a: PdfTextItem, b: PdfTextItem) => Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width));
+const verticalOverlap = (a: PdfTextItem, b: PdfTextItem) => (
+  Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+);
+const reachesPast = (run: PdfTextItem, other: PdfTextItem) => (
+  run.y < other.y || run.y + run.height > other.y + other.height
+);
+// A run's middle lies within the other's box.
+const level = (run: PdfTextItem, other: PdfTextItem) => (
+  other.y <= middleOf(run) && middleOf(run) <= other.y + other.height
+);
+// Positions this close are the same position, as PDF glyph positions are rounded.
+const ROUNDING = 1;
+
+// Runs set apart: they overlap horizontally beyond rounding only when one is
+// level with the other, by less than half the narrower width, as a kerned pair
+// does.
+const setApart = (run: PdfTextItem, other: PdfTextItem, levelWith: boolean) => {
+  const gap = gapBetween(run, other);
+  return gap > -ROUNDING || (levelWith && gap > -Math.min(run.width, other.width) / 2);
+};
+
+// Each run of one set is set apart from each run of the other, either level
+// with the other, or with `alike` is of its height, as a letter and its accent
+// drawn as separate runs at one origin are. For each run of the first, only the
+// runs of the second that start before its end and reach past its start are
+// checked.
+function sideBySide(a: PdfTextItem[], b: PdfTextItem[], alike = false) {
+  const byX = [...b].sort((p, q) => p.x - q.x);
+  let furthest = Number.NEGATIVE_INFINITY;
+  const reach = byX.map((run) => (furthest = Math.max(furthest, run.x + run.width)));
+  for (const run of a) {
+    let low = 0;
+    let high = byX.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (byX[middle]!.x < run.x + run.width) low = middle + 1;
+      else high = middle;
+    }
+    for (let index = low - 1; index >= 0 && reach[index]! > run.x; index -= 1) {
+      const other = byX[index]!;
+      if (!(alike && run.height === other.height) && !setApart(run, other, level(run, other) || level(other, run))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function cachedPerRun<T>(compute: (run: PdfTextItem) => T): (run: PdfTextItem) => T {
+  const cache = new Map<PdfTextItem, T>();
+  return (run) => {
+    if (!cache.has(run)) cache.set(run, compute(run));
+    return cache.get(run)!;
+  };
+}
+
+// Reads runs line by line. A line is the runs on one baseline, so runs of
+// different sizes or fonts on it, such as an inline citation or a larger table
+// value, read in place by x, and a run tall enough to reach into the line
+// above still reads on its own. A superscript, subscript or note number reads
+// with the word it is set off, and a drop cap opens the lines beside it. A run
+// clipped by the top page edge is read by its true box. Runs whose baseline is
+// unknown, as on a rotated page, keep the top order.
 function sortReadingOrder(items: PdfTextItem[]): PdfTextItem[] {
-  const tolerance = 2;
-  return [...items].sort((a, b) => {
-    if (Math.abs(a.y - b.y) <= tolerance) return a.x - b.x;
-    return a.y - b.y;
+  const originals = new Map<PdfTextItem, PdfTextItem>();
+  const runs = items.map((run) => {
+    if (!run.clippedShare) return run;
+    const unclipped = { ...run, y: run.y - run.height * run.clippedShare };
+    originals.set(unclipped, run);
+    return unclipped;
   });
+  const ordered = readByLines(runs, (run) => originals.get(run) ?? run);
+  return originals.size === 0 ? ordered : ordered.map((run) => originals.get(run) ?? run);
+}
+
+// `drawn` gives a run's box as drawn, clipped or not.
+function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextItem): PdfTextItem[] {
+  const topOrder = [...items].sort(byTop);
+  const located = topOrder.filter((run) => baselineOf(run) !== undefined);
+  if (located.length === 0) return topOrder;
+
+  // Runs on one baseline, top to bottom: those within rounding of its first,
+  // and those on a baseline within the line tolerance of it that sit side by
+  // side with them, as runs placed one by one may, or overlap only runs of
+  // their height. A mark raised onto that baseline from the line below lies
+  // over one of its runs and is smaller.
+  const groups: PdfTextItem[][] = [];
+  const close = (exact: PdfTextItem[]) => {
+    const last = groups.at(-1);
+    if (last && baselineOf(exact[0]!)! - baselineOf(last[0]!)! <= LINE_TOLERANCE && sideBySide(last, exact, true)) {
+      last.push(...exact);
+    } else {
+      groups.push(exact);
+    }
+  };
+  let exact: PdfTextItem[] = [];
+  for (const run of [...located].sort((a, b) => baselineOf(a)! - baselineOf(b)!)) {
+    if (exact.length > 0 && baselineOf(run)! - baselineOf(exact[0]!)! > ROUNDING) {
+      close(exact);
+      exact = [];
+    }
+    exact.push(run);
+  }
+  close(exact);
+  const groupOf = new Map<PdfTextItem, PdfTextItem[]>();
+  for (const group of groups) for (const run of group) groupOf.set(run, group);
+
+  // Every rule below relates runs whose boxes or baselines meet. So a run is
+  // compared only with the baselines, top to bottom, that lie within the
+  // tallest extent (box and baseline) of its own; a baseline's runs are within
+  // the line tolerance of its first.
+  const extent = (run: PdfTextItem) => {
+    const baseline = baselineOf(run)!;
+    return { top: Math.min(run.y, baseline), bottom: Math.max(run.y + run.height, baseline) };
+  };
+  const tallest = located.reduce((most, run) => {
+    const { top, bottom } = extent(run);
+    return Math.max(most, bottom - top);
+  }, 0);
+  const groupBaselines = groups.map((group) => baselineOf(group[0]!)!);
+  const groupsNear = cachedPerRun((run) => {
+    const { top, bottom } = extent(run);
+    let low = 0;
+    let high = groups.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (groupBaselines[middle]! < top - tallest - LINE_TOLERANCE) low = middle + 1;
+      else high = middle;
+    }
+    const found: PdfTextItem[][] = [];
+    for (let index = low; index < groups.length && groupBaselines[index]! <= bottom + tallest; index += 1) {
+      found.push(groups[index]!);
+    }
+    return found;
+  });
+  const rank = new Map(topOrder.map((run, index) => [run, index]));
+
+  // Along a baseline, a run is compared only with the runs within its reach:
+  // each baseline's runs are kept by x with the furthest right edge so far, so
+  // the runs reaching into a span are found without passing the whole line.
+  type Row = { byX: PdfTextItem[]; reach: number[]; widest: PdfTextItem; minHeight: number; maxHeight: number };
+  const rows = new Map<PdfTextItem[], Row>();
+  const rowOf = (group: PdfTextItem[]): Row => {
+    let row = rows.get(group);
+    if (!row) {
+      const byX = [...group].sort((a, b) => a.x - b.x);
+      let furthest = Number.NEGATIVE_INFINITY;
+      let minHeight = Number.POSITIVE_INFINITY;
+      let maxHeight = Number.NEGATIVE_INFINITY;
+      for (const run of group) {
+        minHeight = Math.min(minHeight, run.height);
+        maxHeight = Math.max(maxHeight, run.height);
+      }
+      row = {
+        byX,
+        reach: byX.map((run) => (furthest = Math.max(furthest, run.x + run.width))),
+        widest: widest(group),
+        minHeight,
+        maxHeight,
+      };
+      rows.set(group, row);
+    }
+    return row;
+  };
+  // The runs of a baseline that start at or before `to` and end at or after `from`.
+  const across = (group: PdfTextItem[], from: number, to: number) => {
+    const { byX, reach } = rowOf(group);
+    let low = 0;
+    let high = byX.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (byX[middle]!.x <= to) low = middle + 1;
+      else high = middle;
+    }
+    const found: PdfTextItem[] = [];
+    for (let index = low - 1; index >= 0 && reach[index]! >= from; index -= 1) {
+      if (byX[index]!.x + byX[index]!.width >= from) found.push(byX[index]!);
+    }
+    return found;
+  };
+  // A baseline's runs by x; one of a single run needs no index.
+  const byXOf = (group: PdfTextItem[]) => (group.length === 1 ? group : rowOf(group).byX);
+  // A baseline's runs other than the given one: the first, the leftmost and the widest.
+  const firstOther = (group: PdfTextItem[], run: PdfTextItem) => (group[0] === run ? group[1] : group[0]);
+  const leftmostOther = (group: PdfTextItem[], run: PdfTextItem) => {
+    const byX = byXOf(group);
+    return byX[0] === run ? byX[1] : byX[0];
+  };
+  const widestOther = (group: PdfTextItem[], run: PdfTextItem) => {
+    if (group.length === 1) return firstOther(group, run);
+    const row = rowOf(group);
+    return row.widest === run ? widest(group.filter((other) => other !== run)) : row.widest;
+  };
+
+  // A drop cap begins its line, with nothing level with it to its left on any
+  // line but another cap (an opening quote), and is taller than that line's
+  // text. It opens the topmost line of shorter text above its own that starts
+  // past its start (a first line may be kerned into it) and whose runs its top
+  // reaches, as the top order reads it before them by the boxes as drawn.
+  // A line that starts at or before it means it is not a cap, unless it lies
+  // above the line it opens, its baseline above that line's text, as the end
+  // of the paragraph before may. A line whose baseline is below its own line's
+  // text top, as a cell centered beside it is, is not above it, unless that
+  // line lies over its own, not beside it as such a cell or a mark does, as
+  // lines set tighter than their size or over a larger value do.
+  // Its own line is the nearest whose baseline is within its box or whose text
+  // its baseline passes through, as a cap set in another font may sit slightly
+  // off it. Baselines that start farther along, such as a superscript's, do not
+  // count.
+  // A run that may be a drop cap, as above, and its own line, when so.
+  const capLine = cachedPerRun((run): PdfTextItem[] | undefined => {
+    const base = baselineOf(run)!;
+    const nearby = groupsNear(run);
+    // Its own line and one above it.
+    if (nearby.length < 2) return undefined;
+    let own: PdfTextItem[] | undefined;
+    let ownBaseline = 0;
+    for (const group of nearby) {
+      const first = firstOther(group, run);
+      if (!first) continue;
+      const baseline = baselineOf(first)!;
+      const text = widestOther(group, run);
+      const sitsOn = (run.y < baseline && baseline <= run.y + run.height)
+        || (text.y < base && base <= text.y + text.height);
+      if (sitsOn && (!own || Math.abs(baseline - base) < Math.abs(ownBaseline - base))) {
+        own = group;
+        ownBaseline = baseline;
+      }
+    }
+    const ownText = own && widestOther(own, run);
+    if (!ownText || ownText.height >= run.height) return undefined;
+    for (const group of nearby) {
+      for (const other of byXOf(group)) {
+        if (other.x >= run.x) break;
+        if (other !== run && (group === own || level(other, run)) && !opensGroup(other)) return undefined;
+      }
+    }
+    return own;
+  });
+  const opensGroup = cachedPerRun((run): PdfTextItem[] | undefined => {
+    const own = capLine(run);
+    if (!own) return undefined;
+    const nearby = groupsNear(run);
+    const ownBaseline = baselineOf(firstOther(own, run)!)!;
+    const ownText = widestOther(own, run);
+    // Its top reaches a run when the top order reads it first, by the boxes as drawn.
+    const reaches = (group: PdfTextItem[]) => group.some((other) => (
+      other !== run && byTop(drawn(run), drawn(other)) < 0));
+    // Lines above its own within its box, top to bottom: the topmost it
+    // reaches and the lowest baseline of those starting at or before it.
+    let reached: PdfTextItem[] | undefined;
+    let lowestBefore = Number.NEGATIVE_INFINITY;
+    for (const group of nearby) {
+      const first = firstOther(group, run);
+      const baseline = first ? baselineOf(first)! : run.y;
+      if (baseline <= run.y || baseline >= ownBaseline - ROUNDING) continue;
+      const text = widestOther(group, run);
+      if (leftmostOther(group, run)!.x <= run.x + ROUNDING) {
+        if (reached || reaches(group)) return undefined;
+        lowestBefore = baseline;
+      } else if (!reached && text.height < run.height && reaches(group)
+        && (baseline <= ownText.y + ROUNDING || !sideBySide(group, own!))) {
+        if (lowestBefore > text.y + ROUNDING) return undefined;
+        reached = group;
+      }
+    }
+    return reached;
+  });
+
+  // The runs it overlaps vertically that end within its height to its left.
+  const setAgainst = cachedPerRun((run) => groupsNear(run).flatMap((group) => (
+    across(group, run.x - run.height - ROUNDING, run.x).filter((other) => (
+      other !== run && other.x < run.x && verticalOverlap(run, other) > 0
+      && run.x - (other.x + other.width) <= run.height)))));
+  // Beside: overlapping vertically and at most the other's height apart. One
+  // that follows the other is set against it, or against a smaller run after
+  // its start on another baseline, such as the mark before it, as a
+  // superscript or subscript is set against its word. One before it is too,
+  // unless it is raised (its baseline above the other's), as a note number
+  // before its word may be spaced from it. It is set apart from the other,
+  // level meaning its middle is within the other's box.
+  const beside = (run: PdfTextItem, other: PdfTextItem) => {
+    const gap = gapBetween(run, other);
+    return verticalOverlap(run, other) > 0
+      && gap <= other.height
+      && (run.x <= other.x
+        ? baselineOf(run)! < baselineOf(other)! || other.x - (run.x + run.width) <= run.height
+        : run.x - (other.x + other.width) <= run.height
+          || setAgainst(run).some((before) => before.x > other.x && before.height < other.height
+            && groupOf.get(before) !== groupOf.get(run)))
+      && setApart(run, other, level(run, other));
+  };
+  // Taller runs beside it on another baseline, in the top order. A run beside
+  // it lies within its own height of it, so within its baseline's tallest.
+  const tallerBeside = cachedPerRun((run) => groupsNear(run)
+    .flatMap((group) => {
+      if (group === groupOf.get(run)) return [];
+      if (group.length === 1) return group[0]!.height > run.height && beside(run, group[0]!) ? group : [];
+      const { maxHeight } = rowOf(group);
+      if (maxHeight <= run.height) return [];
+      const reach = maxHeight + ROUNDING;
+      return across(group, run.x - reach, run.x + run.width + reach)
+        .filter((other) => other.height > run.height && beside(run, other));
+    })
+    .sort((a, b) => rank.get(a)! - rank.get(b)!));
+
+  // The run a superscript, subscript or note number is set off: a taller run
+  // beside it on another baseline that is neither a drop cap opening another
+  // line than the mark's (nor, for a run in a line of text or of words, a run
+  // that may be a cap and opens none) nor itself a mark, with no other run on that baseline
+  // over or under the mark. A mark level with its anchor is nearer it than any
+  // text of the mark's size or larger on its own baseline; one that only meets
+  // the anchor's edge has no such text within the anchor's reach. A mark that
+  // shares its baseline with other text is smaller than its line's text (none
+  // of its size there) and than every run on the anchor's baseline, and
+  // reaches past the anchor's top or bottom. Runs level with the mark come
+  // first, then those with free space beside it, then the nearest.
+  const anchorOf = cachedPerRun((run): PdfTextItem | undefined => {
+    const candidates = tallerBeside(run);
+    if (candidates.length === 0 || opensGroup(run)) return undefined;
+    const own = groupOf.get(run)!;
+    // Marks on this baseline are not its text; a taller one is checked, one
+    // of its size or smaller is taken as a mark when it sits beside a taller
+    // run, as the marks of x² + y² share a baseline.
+    const isText = (other: PdfTextItem) => other !== run && !(other.height > run.height
+      ? anchorOf(other)
+      : tallerBeside(other).length > 0);
+    // It shares its baseline only with text within rounding of it, not with
+    // text the line tolerance joins to it.
+    const base = baselineOf(run)!;
+    const alone = !own.some((other) => Math.abs(baselineOf(other)! - base) <= ROUNDING && isText(other));
+    // A run beside a word of its size on its baseline is in a line of text, so
+    // reads with a run that may be a drop cap only on the line that run opens.
+    // So does a run on another line than the cap's own that is set against
+    // another run of its line, as words in a line are, such as the line above
+    // a cap set low, unless that other run is a mark: beside taller text other
+    // than the cap and its line. A run whose own line's text is a mark beside
+    // another run is no cap.
+    const inText = own.some((other) => other !== run && Math.abs(other.height - run.height) <= ROUNDING
+      && Math.abs(baselineOf(other)! - base) <= ROUNDING);
+    const capOfOtherLine = (other: PdfTextItem) => {
+      const line = capLine(other);
+      if (!line) return false;
+      const text = widestOther(line, other)!;
+      const inWords = line !== own && own.some((next) => next !== run
+        && tallerBeside(next).every((taller) => taller === other || groupOf.get(taller) === line)
+        && gapBetween(run, next) <= run.height);
+      return (inText || inWords) && tallerBeside(text).every((taller) => taller === other);
+    };
+    // It is the smallest when no text there shares its height.
+    let smallest: boolean | undefined;
+    const isSmallest = () => (smallest ??= !own.some((other) => other.height === run.height && isText(other)));
+    // The nearest text of its size or larger matters only within the furthest
+    // an anchor can be: the tallest candidate's height.
+    const reach = candidates.reduce((most, other) => Math.max(most, other.height), 0) + ROUNDING;
+    let ownGap = Number.POSITIVE_INFINITY;
+    for (const other of across(own, run.x - reach, run.x + run.width + reach)) {
+      if (other.height >= run.height && isText(other)) ownGap = Math.min(ownGap, gapBetween(run, other));
+    }
+    let anchor: PdfTextItem | undefined;
+    let anchorFree = false;
+    for (const other of candidates) {
+      if ((level(run, other) ? gapBetween(run, other) >= ownGap : ownGap <= other.height)
+        || (opensGroup(other) ? opensGroup(other) !== own : capOfOtherLine(other)) || anchorOf(other)) continue;
+      // A mark sits in free space beside its word: no other run on the
+      // anchor's baseline lies over or under it beyond rounding.
+      let clearance = Number.POSITIVE_INFINITY;
+      for (const text of across(groupOf.get(other)!, run.x, run.x + run.width)) {
+        if (text !== other) clearance = Math.min(clearance, gapBetween(run, text));
+      }
+      if (clearance < -ROUNDING) continue;
+      if (!alone && !(isSmallest() && rowOf(groupOf.get(other)!).minHeight > run.height
+        && reachesPast(run, other))) continue;
+      const free = clearance >= 0;
+      const better = !anchor || (level(run, other) !== level(run, anchor)
+        ? level(run, other)
+        : free !== anchorFree ? free : gapBetween(run, other) < gapBetween(run, anchor));
+      if (better) {
+        anchor = other;
+        anchorFree = free;
+      }
+    }
+    return anchor;
+  });
+
+  // Lines: each baseline's runs other than marks and drop caps. A baseline
+  // joins the line above as cells centered in a row do: both have runs, the
+  // text of one lies within the other line, level with one of its runs, or the
+  // two texts' tops match as upstream reads one line, and the two sit side by
+  // side. It also joins when the two texts are level with each other, each
+  // middle within the other's box, and the shorter is beside the other line's
+  // text, as a mark set off no word is, unless either text may be a drop cap,
+  // as one that opens no line beside the lines kerned into it is.
+  type Line = { runs: PdfTextItem[]; text: PdfTextItem; top: number; bottom: number };
+  const within = (run: PdfTextItem, line: Line) => (
+    run.y >= line.top - ROUNDING && run.y + run.height <= line.bottom + ROUNDING
+  );
+  const centeredIn = (inner: Line, outer: Line) => (
+    within(inner.text, outer) && outer.runs.some((run) => level(run, inner.text))
+  );
+  const lines: Line[] = [];
+  const lineOfGroup = new Map<PdfTextItem[], Line>();
+  const opened = new Set(located.map(opensGroup));
+  for (const group of groups) {
+    const runs = group.filter((run) => !anchorOf(run) && !opensGroup(run));
+    if (runs.length === 0 && !opened.has(group)) continue;
+    const text = widest(runs.length ? runs : group);
+    const line: Line = { runs, text, top: text.y, bottom: text.y + text.height };
+    for (const run of runs) {
+      line.top = Math.min(line.top, run.y);
+      line.bottom = Math.max(line.bottom, run.y + run.height);
+    }
+    const last = lines.at(-1);
+    const joins = last && ((runs.length > 0 && last.runs.length > 0
+      && (centeredIn(line, last) || centeredIn(last, line) || topsMatch(text, last.text))
+      && sideBySide(runs, last.runs))
+      || (level(last.text, text) && level(text, last.text) && !capLine(text) && !capLine(last.text)
+        && (text.height <= last.text.height
+          ? tallerBeside(text).some((other) => lineOfGroup.get(groupOf.get(other)!) === last)
+          : tallerBeside(last.text).some((other) => groupOf.get(other) === group))));
+    if (joins) {
+      last.runs.push(...runs);
+      if (text.width > last.text.width) last.text = text;
+      last.top = Math.min(last.top, line.top);
+      last.bottom = Math.max(last.bottom, line.bottom);
+    } else {
+      lines.push(line);
+    }
+    lineOfGroup.set(group, lines.at(-1)!);
+  }
+  const lineOf = (run: PdfTextItem): Line => {
+    const anchor = anchorOf(run);
+    return anchor ? lineOf(anchor) : lineOfGroup.get(opensGroup(run) ?? groupOf.get(run)!)!;
+  };
+  for (const run of located) if (anchorOf(run) || opensGroup(run)) lineOf(run).runs.push(run);
+
+  // Each line left to right, keeping the top order for runs at one x. A run
+  // whose baseline is unknown follows the run before it in the top order.
+  const next = new Map<PdfTextItem | undefined, PdfTextItem>();
+  topOrder.forEach((run, index) => {
+    if (baselineOf(run) === undefined) next.set(topOrder[index - 1], run);
+  });
+  const ordered: PdfTextItem[] = [];
+  const place = (run: PdfTextItem | undefined) => {
+    for (let follower = next.get(run); follower; follower = next.get(follower)) ordered.push(follower);
+  };
+  place(undefined);
+  for (const line of lines) {
+    for (const run of line.runs.sort((a, b) => a.x - b.x || rank.get(a)! - rank.get(b)!)) {
+      ordered.push(run);
+      place(run);
+    }
+  }
+  return ordered;
 }
 
 function joinText(items: PdfTextItem[]): string {
