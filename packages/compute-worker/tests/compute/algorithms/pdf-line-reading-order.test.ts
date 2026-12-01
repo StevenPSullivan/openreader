@@ -565,6 +565,14 @@ describe('PDF line reading order', () => {
     ]);
     expect(beside(line(100.5, 474, ['nce ', 12], ['the.', 12]))).toEqual(['O', 'nce ', 'the.', 'bell', 'rang', 'and ', 'all.']);
     expect(beside(line(100.5, 474, ['nce the.', 12]))).toEqual(['O', 'nce the.', 'bell', 'rang', 'and ', 'all.']);
+    // A run touching a word on a baseline over rounding off it is drawn apart, not a piece of the word.
+    expect(runOrder([[
+      ...line(136.22, 600, ['B', 5.46, 0, 29.32]), ...line(72, 600, ['A', 9.01, 0, 60.66]),
+      ...line(150.11, 601.21, ['m', 6.71, 0, 8.38]), ...line(132.66, 601.2, ['.', 9.01, 0, 3.37]),
+    ]])).toEqual(['A', '.', 'B', 'm']);
+    // Lines clipped by the top page edge have distinct true baselines, so are not pieces of one run.
+    expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(108, 786.55, ['Footer was read.', 12, 0, 96]), ...line(204, 791, ['.', 12, 0, 3])]]))
+      .toEqual(['Header', '.', 'Footer was read.']);
   });
 
   test('uses baselines only on upright pages and for horizontal runs', () => {

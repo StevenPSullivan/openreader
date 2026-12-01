@@ -128,6 +128,8 @@ function cachedPerRun<T>(compute: (run: PdfTextItem) => T): (run: PdfTextItem) =
 // its pieces left to right.
 function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
   const joined = new Map<PdfTextItem, PdfTextItem[]>();
+  // Baselines by the true box, as a box clipped by the top page edge is moved down.
+  const baseline = (run: PdfTextItem) => baselineOf(run)! - run.height * (run.clippedShare ?? 0);
   const located = items.filter((run) => baselineOf(run) !== undefined);
   const byX = [...located].sort((a, b) => a.x - b.x);
   // Another run than these pieces starts where the run does, on its line.
@@ -142,17 +144,17 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
     for (let index = low; index < byX.length && byX[index]!.x <= run.x + ROUNDING; index += 1) {
       const other = byX[index]!;
       if (other !== run && !pieces.includes(other)
-        && Math.abs(baselineOf(other)! - baselineOf(run)!) <= LINE_TOLERANCE) return true;
+        && Math.abs(baseline(other) - baseline(run)) <= LINE_TOLERANCE) return true;
     }
     return false;
   };
-  located.sort((a, b) => a.height - b.height || a.baselineShare! - b.baselineShare! || baselineOf(a)! - baselineOf(b)!);
+  located.sort((a, b) => a.height - b.height || a.baselineShare! - b.baselineShare! || baseline(a) - baseline(b));
   for (let start = 0; start < located.length;) {
     const first = located[start]!;
     let end = start + 1;
     while (end < located.length && located[end]!.height === first.height
       && located[end]!.baselineShare === first.baselineShare
-      && baselineOf(located[end]!)! - baselineOf(first)! <= ROUNDING) end += 1;
+      && baseline(located[end]!) - baseline(first) <= ROUNDING) end += 1;
     const band = located.slice(start, end).sort((a, b) => a.x - b.x);
     start = end;
     for (let index = 0; index < band.length;) {
