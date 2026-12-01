@@ -316,6 +316,37 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     return row.widest === run ? widest(group.filter((other) => other !== run)) : row.widest;
   };
 
+  // A label drawn as words of one size, each within its height of the next on
+  // its baseline with no run set between them (as a mark is), is taken as one
+  // run: its words, left to right. Words of its size further along its line
+  // make it a line of text, so each word stands alone.
+  const labelOf = cachedPerRun((run): PdfTextItem[] => {
+    const group = groupOf.get(run)!;
+    const reach = run.height + ROUNDING;
+    const ofSize = (other: PdfTextItem) => Math.abs(other.height - run.height) <= ROUNDING;
+    const nothingBetween = (first: PdfTextItem, second: PdfTextItem) => {
+      const [from, to] = [first.x + first.width - ROUNDING, second.x + ROUNDING];
+      return groupsNear(run).every((near) => across(near, from, to)
+        .every((other) => other.x < from || other.x + other.width > to));
+    };
+    const before = (word: PdfTextItem) => across(group, word.x - reach, word.x)
+      .find((other) => other.x < word.x && ofSize(other) && nothingBetween(other, word));
+    const after = (word: PdfTextItem) => across(group, word.x, word.x + word.width + reach)
+      .find((other) => other.x > word.x && ofSize(other) && nothingBetween(word, other));
+    const label = [run];
+    for (let word = before(run); word; word = before(word)) label.unshift(word);
+    for (let word = after(run); word; word = after(word)) label.push(word);
+    if (label.length > 1 && group.some((other) => !label.includes(other) && ofSize(other))) return [run];
+    return label;
+  });
+  // The text of a cap's own line: its widest run outside the cap's label.
+  const lineText = (own: PdfTextItem[], run: PdfTextItem) => {
+    const label = labelOf(run);
+    if (label.length === 1) return widestOther(own, run);
+    const rest = own.filter((other) => !label.includes(other));
+    return rest.length > 0 ? widest(rest) : undefined;
+  };
+
   // A drop cap begins its line, with nothing level with it to its left on any
   // line but another cap (an opening quote), and is taller than that line's
   // text. It opens the topmost line of shorter text above its own that starts
@@ -351,11 +382,12 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
         ownBaseline = baseline;
       }
     }
-    const ownText = own && widestOther(own, run);
+    const ownText = own && lineText(own, run);
     if (!ownText || ownText.height >= run.height) return undefined;
+    const start = labelOf(run)[0]!.x;
     for (const group of nearby) {
       for (const other of byXOf(group)) {
-        if (other.x >= run.x) break;
+        if (other.x >= start) break;
         if (other !== run && (group === own || level(other, run)) && !opensGroup(other)) return undefined;
       }
     }
@@ -366,7 +398,7 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     if (!own) return undefined;
     const nearby = groupsNear(run);
     const ownBaseline = baselineOf(firstOther(own, run)!)!;
-    const ownText = widestOther(own, run);
+    const ownText = lineText(own, run)!;
     // Its top reaches a run when the top order reads it first, by the boxes as drawn.
     const reaches = (group: PdfTextItem[]) => group.some((other) => (
       other !== run && byTop(drawn(run), drawn(other)) < 0));

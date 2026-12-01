@@ -258,6 +258,19 @@ describe('PDF line reading order', () => {
       line(221.95, 514.49, ['Hourly', 12.69, 0, 38.06]),
       line(72, 500, ['B', 22.51, 0, 19.34]), line(212.53, 500, ['60 kPa', 16.05, 0, 48.16]), line(287.18, 500, ['Closed', 12.69, 0, 38.06]),
     ], 'table')[0]!.items.map((item) => item.text)).toEqual(['40 kPa', 'Open', 'Hourly', 'B', '60 kPa', 'Closed']);
+    // The same with the label drawn as two words, under a row starting at the margin.
+    expect(readAtRenderScale([
+      line(72, 512.5, ['A', 10, 0, 7]), line(130, 512.2, ['40 kPa', 10.3, 0, 27.2]), line(161, 512.4, ['Open', 9.5, 0, 22]),
+      line(200, 512.3, ['Hourly', 9.5, 0, 31.7]),
+      line(72, 500, ['Row', 20, 0, 36]), line(113, 500, ['B', 20, 0, 13]), line(200, 500, ['60 kPa', 10.5, 0, 31.7]),
+      line(250, 500, ['Closed', 10.5, 0, 31.7]),
+    ], 'table')[0]!.items.map((item) => item.text)).toEqual(['A', '40 kPa', 'Open', 'Hourly', 'Row', 'B', '60 kPa', 'Closed']);
+    // Cells of one size more than their height apart are not one label.
+    expect(readAtRenderScale([
+      line(96.4, 513.26, ['40 kPa', 16.45, 0, 39.24]), line(139.74, 513.11, ['Open', 16.25, 0, 61.5]),
+      line(231.36, 512.8, ['Hourly', 16.25, 0, 37.01]),
+      line(72, 500, ['B', 16.1, 0, 14.81]), line(90.66, 500, ['60 kPa', 12.34, 0, 37.01]), line(134.01, 500, ['Closed', 12.34, 0, 37.01]),
+    ], 'table')[0]!.items.map((item) => item.text)).toEqual(['40 kPa', 'Open', 'Hourly', 'B', '60 kPa', 'Closed']);
 
     const cases = [
       // A subscript above the next line's superscript on solid leading.
@@ -408,6 +421,13 @@ describe('PDF line reading order', () => {
       line(105, 600, ['he bell had rung,', 12, 0, 200]), line(105, 586, ['everyone followed', 12, 0, 200]),
       line(105, 572, ['the track down', 12, 0, 200]),
     ])).toEqual(['A Short Heading', '“', 'T', 'he bell had rung,', 'everyone followed', 'the track down']);
+    // A smaller opening quote before it does not hold the cap off its first line.
+    expectBefore(runOrder([
+      line(110, 614, ['A Short Heading', 13, 0, 110]),
+      line(50, 572, ['“', 40, 0, 16]), line(72, 572, ['T', 52, 0, 31]),
+      line(105, 600, ['he bell had rung,', 12, 0, 200]), line(105, 586, ['everyone followed', 12, 0, 200]),
+      line(105, 572, ['the track down', 12, 0, 200]),
+    ]), 'T', 'he bell had rung,');
     // A letter or number set a little low, its top short of the first line's,
     // opens no line, so reads after it as the top order does.
     for (const [cap, order] of [['O', [1, 0, 2]], ['40', [1, 0, 2]]] as const) {
@@ -537,6 +557,19 @@ describe('PDF line reading order', () => {
         line(110, 588, ['check every part', 10, 0, 80]), line(110, 576, ['against the list.', 10, 0, 80]),
       ], label)[0]!.items.map((item) => item.text)).toEqual(['1', 'Unpack the box and', 'check every part', 'against the list.']);
     }
+    // A large lead-in drawn as two words reads as one run, also when its second word is
+    // the widest on its line.
+    expect(runOrder([
+      line(240.93, 512.25, ['That', 10.27, 0, 21.06]),
+      line(72, 500, ['Late', 30.31, 0, 22.86]), line(102.36, 500, ['December', 30.31, 0, 108.67]),
+      line(242.76, 499.92, ['the', 10.9, 0, 21.03]), line(282.46, 500.29, ['lake froze.', 10.9, 0, 50.09]),
+      line(72, 480.88, ['It thawed in May.', 10.9, 0, 54.5]),
+    ])).toEqual(['Late', 'December', 'That', 'the', 'lake froze.', 'It thawed in May.']);
+    expect(runOrder([
+      line(168.47, 511.44, ['In', 9.42, 0, 10.21]),
+      line(72, 500, ['Late', 23.06, 0, 21.83]), line(102.55, 500, ['December', 23.06, 0, 48.08]),
+      line(181.31, 499.81, ['the lake froze.', 9.52, 0, 45.18]),
+    ])).toEqual(['Late', 'December', 'In', 'the lake froze.']);
   });
 
   test('keeps runs drawn at the same x in their order', () => {
@@ -720,6 +753,11 @@ describe('PDF line reading order', () => {
       ['text', [['a', 108, 374.23, 82.53, 14.8, 0.905], ['b', 194.54, 374.23, 145.62, 14.8, 0.905], ['c', 108, 383.23, 0.86, 9.87, 0.905], ['d', 108.75, 383.23, 2.14, 9.87, 0.905], ['e', 111.17, 383.23, 2.93, 9.87, 0.905], ['f', 126.07, 388.2, 69.42, 14.8, 0.905]]],
       // An accent in two pieces at its letter's origin reads after the letter, in its first piece's place.
       ['table', [['c', 306.81, 369.52, 2.33, 18.4, 1], ['a', 303.3, 369.52, 11.04, 18.4, 1], ['b', 303.3, 369.52, 3.19, 18.4, 1]]],
+      // Runs of a line with runs of their size further along are a line of text, not a label, so its marks stay in place.
+      ['text', [['a', 143.59, 440.98, 112.43, 12.84, 0.7], ['b', 259.26, 440.98, 64.26, 12.84, 0.7], ['c', 323.38, 438.19, 5.59, 9.32, 0.7], ['d', 333, 438.28, 11.06, 9.22, 0.7], ['e', 348.1, 440.98, 41.3, 12.84, 0.7], ['f', 397.29, 443.03, 70.67, 9.91, 0.7]]],
+      // Runs of one size with a mark set between them are not one label, in text and in a formula.
+      ['text', [['b', 162, 909.36, 154.18, 14.94, 0.678], ['c', 319.91, 906.98, 5.23, 10.46, 0.678], ['d', 325.89, 909.36, 329.68, 14.94, 0.678], ['a', 669.4, 906.35, 5.96, 10.46, 0.694], ['e', 661.09, 909.83, 9.82, 10.46, 0.75]]],
+      ['text', [['f', 659.71, 709.04, 35.67, 15.84, 0.9053], ['a', 165.73, 707.33, 13, 18, 0.8911], ['b', 178.73, 716.49, 6.39, 12.78, 0.8911], ['c', 188.51, 707.33, 12.01, 18, 0.8911], ['d', 200.51, 707.33, 13, 18, 0.8911], ['e', 213.52, 716.49, 6.39, 12.78, 0.8911], ['g', 236.37, 718.58, 10.15, 18, 0.8911]]],
     ];
     for (const [label, runs] of cases) {
       const items = runs.map(([text, x, y, width, height, baselineShare]) => ({ text, x, y, width, height, baselineShare }));
