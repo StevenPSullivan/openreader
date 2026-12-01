@@ -587,6 +587,8 @@ describe('PDF line reading order', () => {
       ...line(72, 600, ['Caf', 12]), ...line(90, 600.85, ['́', 12, 0, 3.6]), ...line(90, 600, ['E', 12, 0, 7.2]),
       ...line(100, 600, ['was open.', 12]),
     ]])).toEqual(['Caf', '́', 'E', 'was open.']);
+    // A zero-width accent a little higher than its letter is no piece of it.
+    expect(runOrder([[...line(90, 600, ['E', 12, 0, 7.2]), ...line(90, 600.3, ['́', 12, 0, 0])]])).toEqual(['E', '́']);
   });
 
   test('reads a run drawn in touching pieces as that run', () => {

@@ -160,7 +160,9 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
     for (let index = 0; index < band.length;) {
       const pieces = [band[index]!];
       let right = pieces[0]!.x + pieces[0]!.width;
+      // Each piece starts after the one before it, so runs drawn at one origin keep their order.
       for (index += 1; index < band.length && Math.abs(band[index]!.x - right) <= ROUNDING
+        && band[index]!.x > pieces[pieces.length - 1]!.x
         && !sharesStart(band[index]!, pieces); index += 1) {
         pieces.push(band[index]!);
         right = Math.max(right, band[index]!.x + band[index]!.width);
