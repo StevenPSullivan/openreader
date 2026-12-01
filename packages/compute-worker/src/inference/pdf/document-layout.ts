@@ -316,6 +316,16 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     return row.widest === run ? widest(group.filter((other) => other !== run)) : row.widest;
   };
 
+  // The height of a line's shortest run.
+  const shortest = new Map<PdfTextItem[], number>();
+  const shortestOf = (group: PdfTextItem[]) => {
+    let height = shortest.get(group);
+    if (height === undefined) {
+      height = group.reduce((low, other) => Math.min(low, other.height), Infinity);
+      shortest.set(group, height);
+    }
+    return height;
+  };
   // A label drawn as words of one size, each within its height of the next on
   // its baseline with no run beside it set between them (as a mark is), is
   // taken as one run: its words, left to right. Words of its size further
@@ -337,7 +347,8 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     const label = [run];
     for (let word = before(run); word; word = before(word)) label.unshift(word);
     for (let word = after(run); word; word = after(word)) label.push(word);
-    if (label.length > 1 && group.some((other) => !label.includes(other) && ofSize(other))) return [run];
+    const words = new Set(label);
+    if (label.length > 1 && group.some((other) => !words.has(other) && ofSize(other))) return [run];
     return label;
   });
   // The text of a cap's own line: its widest run outside the cap's label.
@@ -383,7 +394,9 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
         ownBaseline = baseline;
       }
     }
-    const ownText = own && lineText(own, run);
+    // Its own line's text is another run on that line, so one there must be shorter.
+    if (!own || shortestOf(own) >= run.height) return undefined;
+    const ownText = lineText(own, run);
     if (!ownText || ownText.height >= run.height) return undefined;
     const start = labelOf(run)[0]!.x;
     for (const group of nearby) {

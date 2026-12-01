@@ -287,9 +287,7 @@ describe('PDF line reading order', () => {
       [line(72, 500, ['Water is H', 12], ['2', 6, -1], ['O here.', 12]), line(72, 490, ['Area is m', 12], ['2', 6, 6], [' too.', 12])],
     ];
     for (const lines of cases) {
-      const order = runOrder(lines);
-      expectBefore(order, 'O here.', 'Area is m');
-      expectBefore(order, 'Area is m', ' too.');
+      expect(runOrder(lines)).toEqual(['Water is H', '2', 'O here.', 'Area is m', '2', ' too.']);
     }
   });
 
@@ -657,6 +655,8 @@ describe('PDF line reading order', () => {
       ['table', [['a', 200.62, 318.52, 164.17, 18.85, 1], ['b', 108, 386.86, 85.38, 17.7, 0.905]]],
       // A mark is never another mark's anchor.
       ['table', [['c', 108, 257.13, 85.79, 34.12, 1], ['d', 194.21, 254.36, 31.77, 26.48, 1], ['a', 108, 239.58, 65.46, 21.35, 1], ['b', 438.82, 236.27, 115.76, 24.66, 1]]],
+      // A run is no drop cap of a line whose text is taller than it, though a mark there is smaller.
+      ['table', [['b', 219.39, 271.13, 4.75, 7.92, 1], ['c', 227.24, 279.83, 50.24, 7.01, 1], ['e', 390.94, 271.05, 4.64, 7.74, 1], ['a', 108, 273.63, 111.24, 13.22, 1], ['d', 321.99, 273.63, 69.02, 13.22, 1]]],
       // A drop cap is never an anchor.
       ['text', [['a', 108, 317.57, 21.41, 37.17, 0.7], ['b', 131.8, 316.28, 134.5, 14.34, 0.7], ['c', 129.71, 330.27, 12.27, 10.22, 0.7], ['d', 143.44, 333.55, 83.94, 14.34, 0.7]]],
       // Marks on a run's baseline are not its line text.
