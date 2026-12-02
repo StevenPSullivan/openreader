@@ -1,0 +1,95 @@
+%PDF-1.4
+1 0 obj
+<< /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >>
+endobj
+2 0 obj
+<< /Type /Catalog /Pages 3 0 R >>
+endobj
+3 0 obj
+<< /Type /Pages /Count 1 /Kids [9 0 R] >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>
+endobj
+8 0 obj
+<< /Length 3496 >>
+stream
+BT 1 0 0 1 72 736 Tm /F2 20 Tf 0 Ts (Reading order sample) Tj 0 Ts ET
+BT 1 0 0 1 72 718 Tm /F3 10 Tf 0 Ts (Each section mixes font sizes on one line. Read aloud, every sentence should run in order.) Tj 0 Ts ET
+BT 1 0 0 1 72 692 Tm /F2 13 Tf 0 Ts (Citations in a smaller type) Tj 0 Ts ET
+BT 1 0 0 1 72 672 Tm /F1 12 Tf 0 Ts (The survey was repeated in the spring ) Tj /F1 8 Tf 0 Ts (\(Station log, 2025\)) Tj /F1 12 Tf 0 Ts ( and the results held.) Tj 0 Ts ET
+BT 1 0 0 1 72 657 Tm /F1 12 Tf 0 Ts (Staff confirmed the readings the following week, and the log was closed.) Tj 0 Ts ET
+BT 1 0 0 1 72 634 Tm /F2 13 Tf 0 Ts (Larger type within a line) Tj 0 Ts ET
+BT 1 0 0 1 72 614 Tm /F1 12 Tf 0 Ts (Set the gauge to ) Tj /F1 16 Tf 0 Ts (40 psi) Tj /F1 12 Tf 0 Ts ( before the test begins, then check it again after an hour.) Tj 0 Ts ET
+BT 1 0 0 1 72 599 Tm /F1 12 Tf 0 Ts (The second reading is written on the same card.) Tj 0 Ts ET
+BT 1 0 0 1 72 576 Tm /F2 13 Tf 0 Ts (Superscripts and note numbers) Tj 0 Ts ET
+BT 1 0 0 1 72 556 Tm /F1 12 Tf 0 Ts (Then I) Tj /F1 6 Tf 4 Ts (1) Tj /F1 12 Tf 0 Ts ( went back to the library. The room was quiet.) Tj /F1 6 Tf 4 Ts (3) Tj /F1 12 Tf 0 Ts ( We kept the original) Tj 0 Ts ET
+BT 1 0 0 1 72 541 Tm /F1 12 Tf 0 Ts (word) Tj /F1 6 Tf 4 Ts (2) Tj /F1 12 Tf 0 Ts (, then carried on. The hall measures 12 m) Tj /F1 6 Tf 4 Ts (2) Tj /F1 12 Tf 0 Ts ( and holds about 40 m) Tj /F1 6 Tf 4 Ts (3) Tj /F1 12 Tf 0 Ts ( of air.) Tj 0 Ts ET
+BT 1 0 0 1 72 518 Tm /F2 13 Tf 0 Ts (Subscripts) Tj 0 Ts ET
+BT 1 0 0 1 72 498 Tm /F1 12 Tf 0 Ts (Water is H) Tj /F1 7 Tf -2.5 Ts (2) Tj /F1 12 Tf 0 Ts (O at room temperature, and the CO) Tj /F1 7 Tf -2.5 Ts (2) Tj /F1 12 Tf 0 Ts ( level rose during the day.) Tj 0 Ts ET
+BT 1 0 0 1 72 483 Tm /F1 12 Tf 0 Ts (The last reading was taken at noon.) Tj 0 Ts ET
+BT 1 0 0 1 72 460 Tm /F2 13 Tf 0 Ts (Decorative first letter) Tj 0 Ts ET
+BT 1 0 0 1 72 410 Tm /F4 44 Tf 0 Ts (T) Tj 0 Ts ET
+BT 1 0 0 1 102 440 Tm /F1 12 Tf 0 Ts (he rain stopped before dawn, and a little sunlight reached the shore.) Tj 0 Ts ET
+BT 1 0 0 1 102 425 Tm /F1 12 Tf 0 Ts (Everyone put on their boots and followed the track to the harbour.) Tj 0 Ts ET
+BT 1 0 0 1 102 410 Tm /F1 12 Tf 0 Ts (By the time they arrived, the shops along the quay were open.) Tj 0 Ts ET
+BT 1 0 0 1 72 395 Tm /F1 12 Tf 0 Ts (The fourth line returns to the margin.) Tj 0 Ts ET
+BT 1 0 0 1 72 372 Tm /F2 13 Tf 0 Ts (Table with a larger column) Tj 0 Ts ET
+0.5 w
+72 364 m 440 364 l S
+72 338 m 440 338 l S
+72 312 m 440 312 l S
+72 286 m 440 286 l S
+72 260 m 440 260 l S
+72 364 m 72 260 l S
+192 364 m 192 260 l S
+312 364 m 312 260 l S
+440 364 m 440 260 l S
+BT 1 0 0 1 76 347.04 Tm /F2 11 Tf 0 Ts (Station) Tj 0 Ts ET
+BT 1 0 0 1 196 347.04 Tm /F2 11 Tf 0 Ts (Temperature) Tj 0 Ts ET
+BT 1 0 0 1 316 347.04 Tm /F2 11 Tf 0 Ts (Pressure) Tj 0 Ts ET
+BT 1 0 0 1 76 321.04 Tm /F1 11 Tf 0 Ts (Alder) Tj 0 Ts ET
+BT 1 0 0 1 196 321.04 Tm /F1 11 Tf 0 Ts (38 degrees) Tj 0 Ts ET
+BT 1 0 0 1 316 319.24 Tm /F1 16 Tf 0 Ts (40 psi) Tj 0 Ts ET
+BT 1 0 0 1 76 295.04 Tm /F1 11 Tf 0 Ts (Birch) Tj 0 Ts ET
+BT 1 0 0 1 196 295.04 Tm /F1 11 Tf 0 Ts (41 degrees) Tj 0 Ts ET
+BT 1 0 0 1 316 293.24 Tm /F1 16 Tf 0 Ts (45 psi) Tj 0 Ts ET
+BT 1 0 0 1 76 269.04 Tm /F1 11 Tf 0 Ts (Cedar) Tj 0 Ts ET
+BT 1 0 0 1 196 269.04 Tm /F1 11 Tf 0 Ts (36 degrees) Tj 0 Ts ET
+BT 1 0 0 1 316 267.24 Tm /F1 16 Tf 0 Ts (38 psi) Tj 0 Ts ET
+BT 1 0 0 1 72 242 Tm /F3 10 Tf 0 Ts (Table 1. Station readings, with the pressure in a larger type.) Tj 0 Ts ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] /Resources << /Font 1 0 R >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Title (OpenReader reading order sample) /Producer (make-showcase.mjs) >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000070 00000 n 
+0000000119 00000 n 
+0000000176 00000 n 
+0000000275 00000 n 
+0000000377 00000 n 
+0000000477 00000 n 
+0000000575 00000 n 
+0000004123 00000 n 
+0000004239 00000 n 
+trailer
+<< /Size 11 /Root 2 0 R /Info 10 0 R >>
+startxref
+4332
+%%EOF
