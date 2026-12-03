@@ -169,8 +169,11 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
     const row = rowOf(run);
     const reach = Math.ceil(Math.max(run.height / 2 + 2 * offset, LINE_TOLERANCE) / LINE_TOLERANCE) + 1;
     // A run spanning more rows than there are, as a malformed font size or text
-    // far off the page makes, takes those within its reach.
-    if (2 * reach >= rows.size) return [...rows].filter(([at]) => Math.abs(at - row) <= reach).map(([, others]) => others);
+    // far off the page makes, takes those within its reach, as does one on rows
+    // past the safe integers, where counting would not advance.
+    if (2 * reach >= rows.size || !Number.isSafeInteger(Math.abs(row) + reach)) {
+      return [...rows].filter(([at]) => Math.abs(at - row) <= reach).map(([, others]) => others);
+    }
     const near: PdfTextItem[][] = [];
     for (let at = row - reach; at <= row + reach; at += 1) near.push(rows.get(at) ?? []);
     return near;

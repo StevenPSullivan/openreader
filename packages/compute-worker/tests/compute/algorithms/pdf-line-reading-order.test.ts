@@ -679,6 +679,15 @@ describe('PDF line reading order', () => {
     // So are pieces drawn far above the page, their true baselines too far off to count one by one.
     expect(runOrder([line(72, 1e17, ['ab', 1, 0, 2], ['cd', 1, 0, 2]), ...['One', 'Two', 'Three', 'Four'].map((text, index) => line(72, 700 - index * 20, [text, 12]))]))
       .toEqual(['ab', 'cd', 'One', 'Two', 'Three', 'Four']);
+    // And pieces on rows past the safe integers, in a region that reaches them.
+    const far = 2 ** 56;
+    const run = (text: string, x: number, y: number, height: number) => ({ text, x, y, width: height * 2, height, baselineShare: 0.5 });
+    const farRegion: LayoutRegion = { bbox: [0, 0, 1000, far * 2], label: 'text' };
+    const farOrder = mergeTextWithRegions([farRegion], [
+      ...['One', 'Two', 'Three', 'Four', 'Five'].map((text, index) => run(text, 72, 100 + index * 20, 12)),
+      run('ab', 72, far, 1), run('cd', 74, far, 1),
+    ])[0]!.items.map((item) => item.text);
+    expect(farOrder).toEqual(['One', 'Two', 'Three', 'Four', 'Five', 'ab', 'cd']);
   });
 
   test('uses baselines only on upright pages and for horizontal runs', () => {
