@@ -48,7 +48,7 @@ export function normalizeTextItemsForLayout(
   styles: Record<string, TextStyleLike> = {},
 ): PdfTextItem[] {
   // Baselines run along the viewport's x axis only on an upright page.
-  const [a = 1, b = 0, c = 0, d = -1] = viewport.transform.map(Number);
+  const [a = 1, b = 0, c = 0, d = 1] = viewport.transform.map(Number);
   const upright = a > 0 && b === 0 && c === 0 && d < 0;
   return items
     .filter((item) => {

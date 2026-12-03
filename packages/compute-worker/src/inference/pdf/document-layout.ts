@@ -60,6 +60,9 @@ const baselineOf = (item: PdfTextItem) => {
   const baseline = item.y + item.height * item.baselineShare;
   return Number.isFinite(baseline - item.height * (item.clippedShare ?? 0)) ? baseline : undefined;
 };
+// The baseline of a located run's true box, as a box clipped by the top page
+// edge is moved down.
+const trueBaselineOf = (run: PdfTextItem) => baselineOf(run)! - run.height * (run.clippedShare ?? 0);
 // Upstream reads boxes whose tops are this close as one line; runs whose
 // baselines are this close share one.
 const LINE_TOLERANCE = 2;
@@ -134,8 +137,6 @@ function cachedPerRun<T>(compute: (run: PdfTextItem) => T): (run: PdfTextItem) =
 // to right.
 function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
   const joined = new Map<PdfTextItem, PdfTextItem[]>();
-  // Baselines by the true box, as a box clipped by the top page edge is moved down.
-  const baseline = (run: PdfTextItem) => baselineOf(run)! - run.height * (run.clippedShare ?? 0);
   const located = items.filter((run) => baselineOf(run) !== undefined);
   // The first of these runs, by x, starting at or after x.
   const firstFrom = (runs: PdfTextItem[], x: number) => {
@@ -149,7 +150,7 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
     return low;
   };
   // Runs by baseline, two units to a row, each row by x.
-  const rowOf = (run: PdfTextItem) => Math.floor(baseline(run) / LINE_TOLERANCE);
+  const rowOf = (run: PdfTextItem) => Math.floor(trueBaselineOf(run) / LINE_TOLERANCE);
   let rows: Map<number, PdfTextItem[]> | undefined;
   // The furthest any run's baseline lies from its box's middle.
   let offset = 0;
@@ -162,7 +163,7 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
         const known = rows.get(rowOf(other));
         if (known) known.push(other);
         else rows.set(rowOf(other), [other]);
-        offset = Math.max(offset, Math.abs(baseline(other) - middleOf(other)));
+        offset = Math.max(offset, Math.abs(trueBaselineOf(other) - middleOf(other)));
       }
       for (const row of rows.values()) row.sort((a, b) => a.x - b.x);
     }
@@ -189,22 +190,24 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
       for (let index = firstFrom(others, Math.min(previous.x, run.x - ROUNDING));
         index < others.length && others[index]!.x <= run.x + ROUNDING; index += 1) {
         const other = others[index]!;
-        if (other === run || pieces.includes(other)) continue;
+        // Earlier pieces start before the window, or a run there would have
+        // kept the piece after them apart.
+        if (other === run || other === previous) continue;
         const after = other.x > previous.x;
         if (others === unplaced ? after && other.y < run.y + run.height && run.y < other.y + other.height
-          : (other.x >= run.x - ROUNDING && Math.abs(baseline(other) - baseline(run)) <= LINE_TOLERANCE)
+          : (other.x >= run.x - ROUNDING && Math.abs(trueBaselineOf(other) - trueBaselineOf(run)) <= LINE_TOLERANCE)
             || (after && other.height < run.height && level(other, run))) return true;
       }
       return false;
     });
   };
-  located.sort((a, b) => a.height - b.height || a.baselineShare! - b.baselineShare! || baseline(a) - baseline(b));
+  located.sort((a, b) => a.height - b.height || a.baselineShare! - b.baselineShare! || trueBaselineOf(a) - trueBaselineOf(b));
   for (let start = 0; start < located.length;) {
     const first = located[start]!;
     let end = start + 1;
     while (end < located.length && located[end]!.height === first.height
       && located[end]!.baselineShare === first.baselineShare
-      && baseline(located[end]!) - baseline(first) <= ROUNDING) end += 1;
+      && trueBaselineOf(located[end]!) - trueBaselineOf(first) <= ROUNDING) end += 1;
     const band = located.slice(start, end).sort((a, b) => a.x - b.x);
     start = end;
     for (let index = 0; index < band.length;) {
@@ -226,20 +229,78 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
   return joined;
 }
 
+// Unicode's combining marks, and the spacing accents Poppler combines with
+// their letter when a font draws them as glyphs of their own: a run that
+// starts with one, and a run of them only.
+const STARTS_MARKED = /^[\p{M}`¨¯´¸ˆˇ˘˙˚˛˜˝]/u;
+const MARKS_ONLY = /^[\p{M}`¨¯´¸ˆˇ˘˙˚˛˜˝]+$/u;
+// Poppler's limits for that: a diacritic's middle within this share of its
+// letter's width of the letter's middle, and its baseline within this share of
+// the letter's height of the letter's.
+const MARK_MIDDLE = 0.3;
+const MARK_BASELINE = 0.4;
+
+// Runs starting with a diacritic, each with the run whose letter it marks, as
+// Poppler combines them: the run drawn just before it, or else just after it,
+// marks it when it lies over that run's last letter, and it then reads after
+// the run, or when it is only diacritics over that run's first letter, and it
+// then reads before the run. A run's letters are taken as of one width, and a
+// diacritic is no letter, though Unicode counts some as letters (`ˆ`). Runs
+// whose baseline is unknown, as on a rotated page, mark none.
+function diacriticsOf(runs: PdfTextItem[]) {
+  const after = new Map<PdfTextItem, PdfTextItem[]>();
+  const before = new Map<PdfTextItem, PdfTextItem[]>();
+  // The run each diacritic reads with. As that is a run drawn next to it, two
+  // runs that would read with each other, as runs of almost no width drawn at
+  // one place could, are the only loop; the second reads in place, so each is
+  // read.
+  const baseOf = new Map<PdfTextItem, PdfTextItem>();
+  runs.forEach((diacritic, index) => {
+    if (!STARTS_MARKED.test(diacritic.text) || baselineOf(diacritic) === undefined) return;
+    const only = MARKS_ONLY.test(diacritic.text);
+    const middle = diacritic.x + (only ? diacritic.width : diacritic.width / [...diacritic.text].length) / 2;
+    for (const run of [runs[index - 1], runs[index + 1]]) {
+      if (!run || baselineOf(run) === undefined) continue;
+      if (Math.abs(trueBaselineOf(diacritic) - trueBaselineOf(run)) >= run.height * MARK_BASELINE) continue;
+      // Its letters, each with the combining marks after it; a run of those
+      // marks only has none.
+      const letters = run.text.match(/\P{M}\p{M}*/gu);
+      if (!letters) continue;
+      const width = run.width / letters.length;
+      // Its first and last letters past spaces at its ends, as Poppler skips spaces.
+      const first = letters.findIndex((letter) => !/^\s/u.test(letter));
+      const last = letters.findLastIndex((letter) => !/^\s/u.test(letter));
+      const over = (index: number) => /[\p{L}\p{N}]/u.test(letters.at(index)!) && !STARTS_MARKED.test(letters.at(index)!)
+        && Math.abs(middle - (run.x + width * (index + 0.5))) < width * MARK_MIDDLE;
+      const marks = over(last) ? after : only && over(first) ? before : undefined;
+      if (!marks || baseOf.get(run) === diacritic) continue;
+      marks.set(run, [...(marks.get(run) ?? []), diacritic]);
+      baseOf.set(diacritic, run);
+      return;
+    }
+  });
+  return { after, before, baseOf };
+}
+
 // Reads runs line by line. A line is the runs on one baseline, so runs of
 // different sizes or fonts on it, such as an inline citation or a larger table
 // value, read in place by x, and a run tall enough to reach into the line
 // above still reads on its own. A superscript, subscript or note number reads
 // with the word it is set off, and a drop cap opens the lines beside it. A run
 // clipped by the top page edge is read by its true box. Runs whose baseline is
-// unknown, as on a rotated page, keep the top order.
-function sortReadingOrder(items: PdfTextItem[]): PdfTextItem[] {
+// unknown, as on a rotated page, keep the top order. Also gives the run each
+// diacritic reads with.
+function sortReadingOrder(items: PdfTextItem[]) {
+  // Each diacritic drawn as its own run reads with the run whose letter it marks.
+  const { after, before, baseOf } = diacriticsOf(items);
+  const attached = new Set([...after.values(), ...before.values()].flat());
+  const unmarked = attached.size === 0 ? items : items.filter((run) => !attached.has(run));
   // Each run made of pieces reads as one, in its leftmost piece's place.
-  const joined = joinPieces(items);
+  const joined = joinPieces(unmarked);
   const runOf = new Map<PdfTextItem, PdfTextItem | undefined>();
   for (const [run, pieces] of joined) pieces.forEach((piece, index) => runOf.set(piece, index === 0 ? run : undefined));
   const originals = new Map<PdfTextItem, PdfTextItem>();
-  const kept = items.flatMap((run) => (runOf.has(run) ? (runOf.get(run) ? [runOf.get(run)!] : []) : [run]));
+  const kept = unmarked.flatMap((run) => (runOf.has(run) ? (runOf.get(run) ? [runOf.get(run)!] : []) : [run]));
   const runs = kept.map((run) => {
     if (!run.clippedShare || baselineOf(run) === undefined) return run;
     const unclipped = { ...run, y: run.y - run.height * run.clippedShare };
@@ -248,7 +309,22 @@ function sortReadingOrder(items: PdfTextItem[]): PdfTextItem[] {
   });
   const read = readByLines(runs, (run) => originals.get(run) ?? run);
   const ordered = originals.size === 0 ? read : read.map((run) => originals.get(run) ?? run);
-  return joined.size === 0 ? ordered : ordered.flatMap((run) => joined.get(run) ?? [run]);
+  const whole = joined.size === 0 ? ordered : ordered.flatMap((run) => joined.get(run) ?? [run]);
+  if (attached.size === 0) return { ordered: whole, baseOf };
+  // A run read after a letter may hold the next diacritic in turn, as the
+  // raised accents of a line of capitals do. A run read before a letter is
+  // only diacritics, so holds none, and no chain loops: each run is read once.
+  const chained = whole.flatMap((run) => {
+    const chain: PdfTextItem[] = [];
+    const pending = [run];
+    while (pending.length > 0) {
+      const next = pending.pop()!;
+      chain.push(...(before.get(next) ?? []), next);
+      pending.push(...[...(after.get(next) ?? [])].reverse());
+    }
+    return chain;
+  });
+  return { ordered: chained, baseOf };
 }
 
 // `drawn` gives a run's box as drawn, clipped or not.
@@ -631,11 +707,11 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   // joins the line above as cells centered in a row do: both have runs, the
   // text of one lies within the other line, level with one of its runs, or the
   // two texts' tops match as upstream reads one line, or one of its runs is the
-  // next word of one on that line, and the two sit side by side. It also joins
-  // when the two texts are level with each other, each middle within the
-  // other's box, and the shorter is beside the other line's text, as a mark set
-  // off no word is, unless either text may be a drop cap, as one that opens no
-  // line beside the lines kerned into it is.
+  // next word of one on that line, or a cap that reads on that line, and the
+  // two sit side by side. It also joins when the two texts are level with each
+  // other, each middle within the other's box, and the shorter is beside the
+  // other line's text, as a mark set off no word is, unless either text may be
+  // a drop cap, as one that opens no line beside the lines kerned into it is.
   type Line = { runs: PdfTextItem[]; groups: PdfTextItem[][]; text: PdfTextItem; top: number; bottom: number };
   const within = (run: PdfTextItem, line: Line) => (
     run.y >= line.top - ROUNDING && run.y + run.height <= line.bottom + ROUNDING
@@ -662,6 +738,13 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
       && level(other, run) && readsWith(other, line, run)))));
   const lines: Line[] = [];
   const lineOfGroup = new Map<PdfTextItem[], Line>();
+  // A run that may be a cap and opens no line reads on its own line when that
+  // is another baseline's, as for a large number alone on its baseline before
+  // a heading set beside it, and the top order reads it first.
+  const capReadsOn = (run: PdfTextItem, line: Line) => {
+    const own = capLine(run);
+    return !!own && lineOfGroup.get(own) === line && own.some((other) => byTop(drawn(run), drawn(other)) < 0);
+  };
   const opened = new Set(located.map(opensGroup));
   for (const group of groups) {
     const runs = group.filter((run) => !anchorOf(run) && !opensGroup(run));
@@ -675,7 +758,8 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     const last = lines.at(-1);
     const joins = last && ((runs.length > 0 && last.runs.length > 0
       && (centeredIn(line, last) || centeredIn(last, line) || topsMatch(text, last.text)
-        || runs.some((run) => nextWord(run, last)))
+        || runs.some((run) => nextWord(run, last))
+        || runs.some((run) => capReadsOn(run, last)))
       && sideBySide(runs, last.runs))
       || (level(last.text, text) && level(text, last.text) && !capLine(text) && !capLine(last.text)
         && (text.height <= last.text.height
@@ -715,12 +799,48 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   return ordered;
 }
 
-function joinText(items: PdfTextItem[]): string {
-  let out = '';
+// A run of diacritics only is spaced as the run whose letter it marks, as
+// Poppler adds it to that letter; `baseOf` gives that run. Its diacritics, or a
+// longer run's first with the combining marks after it, as only that one lies
+// over the letter, are written at that letter, the run's first when read before
+// it and its last when read after it, past spaces at the run's ends: combining
+// marks after the letter, and spacing accents on the side they are read.
+function joinText(items: PdfTextItem[], baseOf: ReadonlyMap<PdfTextItem, PdfTextItem>): string {
+  const parts: string[] = [];
   let prev: PdfTextItem | null = null;
-  for (const item of items) {
+  // Combining marks and spacing accents read before the next run, and after
+  // the run in each part.
+  let heldMarks = '';
+  let heldAccents = '';
+  const marksAfter = new Map<number, [string, string]>();
+  const partOf = new Map<PdfTextItem, number>();
+  for (const run of items) {
+    const base = baseOf.get(run);
+    const item = base && MARKS_ONLY.test(run.text) ? base : run;
+    let text = run.text;
+    if (base) {
+      const lead = item === base ? text : /^.\p{M}*/u.exec(text)![0];
+      const marks = lead.replace(/\P{M}/gu, '');
+      const accents = lead.replace(/\p{M}/gu, '');
+      const part = partOf.get(base);
+      if (part !== undefined) {
+        text = text.slice(lead.length);
+        const [partMarks, partAccents] = marksAfter.get(part) ?? ['', ''];
+        marksAfter.set(part, [partMarks + marks, partAccents + accents]);
+      } else if (item === base) {
+        text = '';
+        heldMarks += marks;
+        heldAccents += accents;
+      }
+    }
+    if (item !== base && (heldMarks || heldAccents)) {
+      text = text.replace(/^(\s*)(\P{M}?\p{M}*)/u, (_, space: string, letter: string) => space + heldAccents + letter + heldMarks);
+      heldMarks = '';
+      heldAccents = '';
+    }
+    partOf.set(run, parts.length);
     if (!prev) {
-      out += item.text;
+      parts.push(text);
       prev = item;
       continue;
     }
@@ -734,10 +854,13 @@ function joinText(items: PdfTextItem[]): string {
     const lineBreak = !sharesLineBand && lineJump > Math.max(2, Math.min(prev.height, item.height) * 0.6);
     const avgCharWidth = item.width / Math.max(1, item.text.length);
     const needsSpace = lineBreak || gap > Math.max(avgCharWidth * 0.3, 2);
-    out += needsSpace ? ` ${item.text}` : item.text;
+    parts.push(needsSpace ? ` ${text}` : text);
     prev = item;
   }
-  return out.replace(/\s+/g, ' ').trim();
+  for (const [part, [marks, accents]] of marksAfter) {
+    parts[part] = parts[part]!.replace(/\s*$/u, (space) => marks + accents + space);
+  }
+  return parts.join('').replace(/\s+/g, ' ').trim();
 }
 
 function regionArea(region: LayoutRegion): number {
@@ -801,8 +924,8 @@ export function mergeTextWithRegions(regions: LayoutRegion[], textItems: PdfText
     const region = regions[regionIndex];
     if (!region) continue;
     if (assignedItems.length === 0) continue;
-    const ordered = sortReadingOrder(assignedItems);
-    const text = joinText(ordered);
+    const { ordered, baseOf } = sortReadingOrder(assignedItems);
+    const text = joinText(ordered, baseOf);
     if (!text) continue;
 
     out.push({

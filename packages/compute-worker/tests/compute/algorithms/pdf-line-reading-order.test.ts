@@ -207,6 +207,13 @@ describe('PDF line reading order', () => {
       ...line(72, 701.21, ['First', 11.61, 0, 45.8]), ...line(507, 691.42, ['27', 21.28, 0, 24.6]),
       ...line(72, 691.42, ['40 psi', 15.64, 0, 43.3]), ...line(117.6, 691.42, ['then', 11.61, 0, 72.3]),
     ])])).toEqual(['First', '40 psi', 'then', '27']);
+    // A large number alone on its baseline reads before a heading set beside
+    // it whose baseline is higher and top lower, as the top order reads them.
+    for (const x of [112, 136]) {
+      expect(runOrder([line(72, 600, ['40', 24, 0, 24]), line(x, 612.48, ['Heading', 8, 0, 32])])).toEqual(['40', 'Heading']);
+    }
+    // A line whose top is higher than the large run's reads first, as there.
+    expect(runOrder([line(72, 600, ['Report', 30, 0, 100]), line(300, 623, ['June 2024', 9, 0, 40])])).toEqual(['June 2024', 'Report']);
   });
 
   test('keeps raised and lowered markers from linking lines', () => {
@@ -611,13 +618,176 @@ describe('PDF line reading order', () => {
     // A letter and a combining accent drawn as separate runs at the same origin.
     expect(runOrder([[...line(72, 600, ['Caf', 12]), ...line(90, 600, ['E', 12, 0, 7.2]), ...line(90, 600, ['́', 12, 0, 3.6])]]))
       .toEqual(['Caf', 'E', '́']);
-    // The accent drawn 0.85 pt higher, as its own baseline, stays on the line.
+    // A run drawn first and 0.85 pt higher, as its own baseline, stays on the line.
+    expect(runOrder([[
+      ...line(72, 600, ['Caf', 12]), ...line(90, 600.85, ['/', 12, 0, 3.6]), ...line(90, 600, ['O', 12, 0, 7.2]),
+      ...line(100, 600, ['was open.', 12]),
+    ]])).toEqual(['Caf', '/', 'O', 'was open.']);
+    // A zero-width accent a little higher than its letter is no piece of it.
+    expect(runOrder([[...line(90, 600, ['E', 12, 0, 7.2]), ...line(90, 600.3, ['́', 12, 0, 0])]])).toEqual(['E', '́']);
+  });
+
+  test('reads a diacritic drawn as a glyph of its own with its letter, as Poppler does', () => {
+    // An accent drawn first over its letter reads after it.
     expect(runOrder([[
       ...line(72, 600, ['Caf', 12]), ...line(90, 600.85, ['́', 12, 0, 3.6]), ...line(90, 600, ['E', 12, 0, 7.2]),
       ...line(100, 600, ['was open.', 12]),
-    ]])).toEqual(['Caf', '́', 'E', 'was open.']);
-    // A zero-width accent a little higher than its letter is no piece of it.
-    expect(runOrder([[...line(90, 600, ['E', 12, 0, 7.2]), ...line(90, 600.3, ['́', 12, 0, 0])]])).toEqual(['E', '́']);
+    ]])).toEqual(['Caf', 'E', '́', 'was open.']);
+    // So does one raised over a capital, as LaTeX sets one, of its size or
+    // smaller, spacing or combining, when the letter touches the rest of its
+    // word, under a line set close enough to overlap it, and when wider than
+    // its letter.
+    for (const [accent, size] of [['́', 12], ['́', 9], ['´', 12]] as const) {
+      expect(runOrder([
+        [...line(72, 600, ['E', 12, 0, 8]), ...line(74, 602.34, [accent, size, 0, 4]), ...line(80, 600, ['cole', 12, 0, 24])],
+        line(72, 586, ['Next line.', 12]),
+      ])).toEqual(['E', accent, 'cole', 'Next line.']);
+    }
+    // It is spaced as its letter, so the word reads whole.
+    for (const accent of ['́', '´']) {
+      expect(readAtRenderScale([[...line(72, 600, ['E', 12, 0, 8]), ...line(74, 602.34, [accent, 12, 0, 4]), ...line(80, 600, ['cole', 12, 0, 24])]])[0]!.text)
+        .toBe(`E${accent}cole`);
+    }
+    expect(runOrder([
+      line(60, 611.5, ['Line above it', 12, 0, 200]),
+      [...line(72, 600, ['E', 12, 0, 8]), ...line(74, 602.6, ['́', 9, 0, 4]), ...line(80, 600, ['cole', 12, 0, 24])],
+    ])).toEqual(['Line above it', 'E', '́', 'cole']);
+    expect(runOrder([[...line(72, 600, ['N', 12, 0, 8.7]), ...line(80.2, 602.34, ['´', 12, 0, 4]), ...line(80.7, 600, ['I', 12, 0, 3.3], ['VEL', 12, 0, 24])]]))
+      .toEqual(['N', 'I', '´', 'VEL']);
+    // A raised accent that pdf.js reads with the text after it reads after its letter.
+    expect(runOrder([[...line(72, 600, ['E', 12, 0, 8.004]), ...line(74, 602.34, ['´ cole was open.', 12, 0, 76])], line(72, 586, ['Next line.', 12])]))
+      .toEqual(['E', '´ cole was open.', 'Next line.']);
+    // A letter is taken with the combining marks after it, and marks alone hold
+    // none, so one drawn next to marks only keeps its place.
+    expect(readAtRenderScale([[...line(72, 600, ['Ê', 12, 0, 8]), ...line(74, 602.34, ['́', 12, 0, 4]), ...line(80, 600, ['cole', 12, 0, 24])]])[0]!.text)
+      .toBe('Ếcole');
+    expect(runOrder([[...line(72, 600, ['cafe', 12, 0, 24]), ...line(91, 602.34, ['́', 12, 0, 4]), ...line(91, 602.34, ['̂', 12, 0, 4])]]))
+      .toEqual(['̂', 'cafe', '́']);
+    // Spaces at a run's ends are no letters, as Poppler skips them: a mark over
+    // the letter before or after one is written on that letter.
+    expect(runOrder([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(91, 602.34, ['́', 12, 0, 4]), ...line(102, 600, ['noir', 12, 0, 24])]]))
+      .toEqual(['Cafe ', '́', 'noir']);
+    expect(readAtRenderScale([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(91, 602.34, ['́', 12, 0, 4]), ...line(102, 600, ['noir', 12, 0, 24])]])[0]!.text)
+      .toBe('Café noir');
+    expect(readAtRenderScale([[...line(72, 600, ['Les', 12, 0, 18]), ...line(97, 602.34, ['́', 12, 0, 4]), ...line(90, 600, [' Ecole', 12, 0, 36])]])[0]!.text)
+      .toBe('Les École');
+    // So are spacing accents, on the side they are read.
+    expect(readAtRenderScale([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(91, 602.34, ['´', 12, 0, 4]), ...line(102, 600, ['noir', 12, 0, 24])]])[0]!.text)
+      .toBe('Cafe´ noir');
+    expect(readAtRenderScale([[...line(72, 600, ['Les', 12, 0, 18]), ...line(97, 602.34, ['´', 12, 0, 4]), ...line(90, 600, [' Ecole', 12, 0, 36])]])[0]!.text)
+      .toBe('Les ´Ecole');
+    // So are the diacritics a run starts with, over the letter before it.
+    expect(readAtRenderScale([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(90, 600, ['́noir', 12, 0, 30])]])[0]!.text)
+      .toBe('Café noir');
+    expect(readAtRenderScale([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(90, 600, ['´noir', 12, 0, 30])]])[0]!.text)
+      .toBe('Cafe´ noir');
+    expect(readAtRenderScale([[...line(73, 602.34, ['´¨', 12, 0, 4]), ...line(72, 600, ['Etude', 12, 0, 30])]])[0]!.text)
+      .toBe('´¨Etude');
+    // Of a longer run, only the first, with the combining marks after it, lies
+    // over the letter for certain; the next keeps its place, as it may be a quote.
+    expect(readAtRenderScale([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(90, 600, ['´¨ noir', 12, 0, 42])]])[0]!.text)
+      .toBe('Cafe´ ¨ noir');
+    expect(readAtRenderScale([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(90, 600, ['´` noir', 12, 0, 42])]])[0]!.text)
+      .toBe('Cafe´ ` noir');
+    expect(readAtRenderScale([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(90, 600, ['´`noir`', 12, 0, 42])]])[0]!.text)
+      .toBe('Cafe´ `noir`');
+    expect(readAtRenderScale([[...line(72, 600, ['Cafe ', 12, 0, 30]), ...line(90, 600, ['́̂noir', 12, 0, 36])]])[0]!.text)
+      .toBe('Café̂ noir');
+    expect(readAtRenderScale([[...line(73, 602.34, ['´', 12, 0, 4]), ...line(72, 600, ['Ecole ', 12, 0, 36]), ...line(109, 602.34, ['´', 12, 0, 4]), ...line(108, 600, ['Etude', 12, 0, 30]), ...line(109, 603, ['¨', 12, 0, 4])]])[0]!.text)
+      .toBe('´Ecole ´¨Etude');
+    // So does the next accent of a line of capitals, over that run's last letter.
+    expect(runOrder([[
+      ...line(72, 600, ['E', 12, 0, 8]), ...line(74, 602.34, ['´ COLE SUPE', 12, 0, 88]), ...line(156, 602.34, ['´ RIEURE', 12, 0, 64]),
+    ], line(72, 586, ['Next line.', 12])])).toEqual(['E', '´ COLE SUPE', '´ RIEURE', 'Next line.']);
+    // Such a run, holding more than diacritics, is spaced as itself.
+    expect(readAtRenderScale([[
+      ...line(72, 600, ['E', 12, 0, 8]), ...line(74, 602.34, ['´ COLE SUPE', 12, 0, 88]), ...line(156, 602.34, ['´ RIEURE', 12, 0, 64]),
+      ...line(220, 600, [', Paris', 12, 0, 36]),
+    ]])[0]!.text).toBe('E´ COLE SUPE´ RIEURE, Paris');
+    // Two over one letter, drawn before and after it, read after it in the order drawn.
+    expect(runOrder([[...line(72, 600, ['Vi', 12, 0, 8]), ...line(82, 602.34, ['̂', 12, 0, 4]), ...line(80, 600, ['e', 12, 0, 8]), ...line(82, 597.66, ['̣', 12, 0, 4]), ...line(88, 600, ['t', 12, 0, 4])]]))
+      .toEqual(['Vi', 'e', '̂', '̣', 't']);
+    expect(readAtRenderScale([[...line(72, 600, ['Vi', 12, 0, 8]), ...line(82, 602.34, ['̂', 12, 0, 4]), ...line(80, 600, ['e', 12, 0, 8]), ...line(82, 597.66, ['̣', 12, 0, 4]), ...line(88, 600, ['t', 12, 0, 4])]])[0]!.text)
+      .toBe('Việt');
+    // One over the first letter of a word reads before the word, in its line.
+    expect(runOrder([[...line(72, 600, ['Les ', 12, 0, 24]), ...line(97, 602.34, ['´', 12, 0, 4]), ...line(96, 600, ['Ecole', 12, 0, 30])]]))
+      .toEqual(['Les ', '´', 'Ecole']);
+    // Combining marks there follow its first letter in the text, in the order
+    // read; a spacing accent among them stays before the word.
+    expect(readAtRenderScale([[...line(72, 600, ['Les ', 12, 0, 24]), ...line(97, 602.34, ['̂', 12, 0, 4]), ...line(96, 600, ['Ecole', 12, 0, 30]), ...line(97, 603, ['́', 12, 0, 4])]])[0]!.text)
+      .toBe('Les Ếcole');
+    for (const [first, second] of [['̂', '´'], ['´', '̂']]) {
+      expect(readAtRenderScale([[...line(97, 602.34, [first, 12, 0, 4]), ...line(96, 600, ['Ecole', 12, 0, 30]), ...line(97, 603, [second, 12, 0, 4])]])[0]!.text)
+        .toBe('´Êcole');
+    }
+    expect(readAtRenderScale([[...line(73, 602.34, ['́', 12, 0, 4]), ...line(72, 600, ['Ecole ', 12, 0, 36]), ...line(109, 602.34, ['́', 12, 0, 4]), ...line(108, 600, ['Etude', 12, 0, 30])]])[0]!.text)
+      .toBe('École Étude');
+    // So does one run of both over a letter: its combining marks follow the
+    // letter, the word's first when read before it and its last when read after
+    // it, also past a spacing accent read after it first.
+    expect(readAtRenderScale([[...line(96, 602.34, ['´̂', 12, 0, 6]), ...line(96, 600, ['Ecole', 12, 0, 30])]])[0]!.text)
+      .toBe('´Êcole');
+    expect(readAtRenderScale([[...line(72, 600, ['cafe', 12, 0, 24]), ...line(90, 602.34, ['´̂', 12, 0, 6])]])[0]!.text)
+      .toBe('cafê´');
+    expect(readAtRenderScale([[...line(91, 602.34, ['´', 12, 0, 4]), ...line(72, 600, ['cafe', 12, 0, 24]), ...line(91, 602.34, ['̂', 12, 0, 4])]])[0]!.text)
+      .toBe('cafê´');
+    // It is spaced as that word, so it joins a piece before the word.
+    expect(readAtRenderScale([[...line(72, 600, ['re', 12, 0, 10]), ...line(84, 602.34, ['´', 12, 0, 2]), ...line(82, 600, ['sume', 12, 0, 24])]])[0]!.text)
+      .toBe('re´sume');
+    // So is one opening a block, raised over its word in a taller font.
+    expect(readAtRenderScale([[...inFont('tall', line(73, 604.5, ['´', 12, 0, 4])), ...inFont('low', line(72, 600, ['Ecole', 12, 0, 30]))]])[0]!.text)
+      .toBe('´Ecole');
+    // A diacritic marks no other, though Unicode counts `ˆ` and `ˇ` as letters,
+    // so each is read; runs of almost no width at one place never mark each other.
+    for (const accent of ['ˆ', 'ˇ']) {
+      expect(runOrder([[...line(72, 600, ['Ech', 12, 0, 24]), ...line(73, 602.34, [accent, 12, 0, 6]), ...line(74, 604, ['´', 12, 0, 4])]]))
+        .toEqual(['´', accent, 'Ech']);
+    }
+    expect(runOrder([[...line(72, 600, ['Next', 12, 0, 24]), ...line(100, 600, ['´a', 12, 0, 1e-20], ['´b', 12, 0, 1e-20]), ...line(110, 600, ['end', 12, 0, 18])]]))
+      .toEqual(['Next', '´b', '´a', 'end']);
+    // One over neither end of a letter keeps its place, as a hat set over a
+    // math letter beside its subscript (arXiv 1810.04805), as Poppler reads it.
+    const hat = [['s', 460.91, 364.36, 7.67, 16.36], ['ˆ', 467.87, 364.36, 8.18, 16.36], ['i,j', 468.58, 369.87, 12.99, 11.96], ['=', 487.78, 364.62, 9.23, 16.36]] as const;
+    expect(mergeTextWithRegions([{ bbox: [0, 0, 918, 1188], label: 'text' }], hat.map(([text, x, y, width, height]) => (
+      { text, x, y, width, height, baselineShare: 0.694 })))[0]!.items.map((item) => item.text)).toEqual(['s', 'ˆ', 'i,j', '=']);
+    // So does one over a letter on another line or over punctuation.
+    expect(runOrder([line(72, 600, ['x ', 12, 0, 12], ['ˆ', 12, 0, 6], [' y', 12, 0, 12]), line(60, 586, ['Below', 12, 0, 18.6])]))
+      .toEqual(['x ', 'ˆ', ' y', 'Below']);
+    expect(runOrder([[...line(72, 600, ['f(x)', 12, 0, 20]), ...line(87.5, 602.34, ['´', 12, 0, 4]), ...line(96, 600, ['= 1', 12, 0, 18])]]))
+      .toEqual(['´', 'f(x)', '= 1']);
+    // One marks a letter when its baseline is within 0.4 of the letter's height
+    // and its middle within 0.3 of the letter's width of the letter's, as in Poppler.
+    for (const [x, rise, order] of [[74, 4.5, ['E', '´', 'cole']], [74, 5, ['´', 'E', 'cole']], [76, 2.34, ['E', '´', 'cole']], [77, 2.34, ['´', 'E', 'cole']]] as const) {
+      expect(runOrder([[...line(72, 600, ['E', 12, 0, 8]), ...line(x, 600 + rise, ['´', 12, 0, 4]), ...line(80, 600, ['cole', 12, 0, 24])]])).toEqual(order);
+    }
+    // A spacing accent drawn on its letter's baseline, its advance ending where
+    // the next word starts, is no piece of that word.
+    expect(runOrder([[...line(72, 600, ['Cafe', 12, 0, 24]), ...line(90, 600, ['´', 12, 0, 6]), ...line(96, 600, [' was open.', 12])]]))
+      .toEqual(['Cafe', '´', ' was open.']);
+    // Over runs drawn before and after it, as text drawn twice for bold, the
+    // one drawn before marks it.
+    expect(runOrder([[...line(72, 600, ['Cafe', 12, 0, 24]), ...line(91, 602.34, ['´', 12, 0, 4]), ...line(72.6, 600, ['Cafe', 12, 0, 24])]]))
+      .toEqual(['Cafe', '´', 'Cafe']);
+    // A run that only starts with a diacritic reads before no word.
+    expect(runOrder([[...line(97, 600, ['´ x', 12, 0, 8]), ...line(96, 600, ['Ecole', 12, 0, 30])]])).toEqual(['Ecole', '´ x']);
+    // A combining mark of no width drawn after its letter reads after it, at a
+    // line end or where the next word starts.
+    expect(runOrder([line(72, 600, ['caf', 12, 0, 18], ['e', 12, 0, 6], ['́', 12, 0, 0]), line(72, 586, ['Next line.', 12])]))
+      .toEqual(['caf', 'e', '́', 'Next line.']);
+    expect(runOrder([line(72, 600, ['caf', 12, 0, 18], ['e', 12, 0, 6], ['́', 12, 0, 0], [' was open.', 12, 0, 50])]))
+      .toEqual(['caf', 'e', '́', ' was open.']);
+  });
+
+  test('keeps the top order for diacritics whose baseline is unknown', () => {
+    // An accent drawn after its letter, taller and higher: it reads after the
+    // letter only when both baselines are known.
+    for (const [letterShare, accentShare, order] of [[0.694, 1, ['E', '́']], [undefined, 1, ['́', 'E']], [0.694, undefined, ['́', 'E']], [undefined, undefined, ['́', 'E']]] as const) {
+      const items = [
+        { text: 'E', x: 100, y: 100, width: 12, height: 30, baselineShare: letterShare },
+        { text: '́', x: 104, y: 95, width: 4, height: 14, baselineShare: accentShare },
+      ];
+      expect(mergeTextWithRegions([{ bbox: [0, 0, 918, 1188], label: 'text' }], items)[0]!.items.map((item) => item.text)).toEqual(order);
+    }
   });
 
   test('reads a run drawn in touching pieces as that run', () => {
@@ -690,6 +860,9 @@ describe('PDF line reading order', () => {
     const styles = { f: { ascent: 0.905, descent: -0.212 } };
     const rotatedPage = normalizeTextItemsForLayout(line(72, 600, ['Upright text', 12]), { height: 612, transform: [0, 1, 1, 0, 0, 0] }, styles);
     expect(rotatedPage.map((item) => item.baselineShare)).toEqual([undefined]);
+    // A viewport missing numbers takes the projection's defaults, which do not flip y.
+    const partial = normalizeTextItemsForLayout(line(72, 600, ['Upright text', 12]), { height: 792, transform: [1, 0, 0] }, styles);
+    expect(partial.map((item) => item.baselineShare)).toEqual([undefined]);
     const tilted = { str: 'Tilted', transform: [11.9, 0.4, 0, 12, 72, 600], width: 36, fontName: 'f' } as unknown as TextItem;
     const vertical = { str: 'Vertical', transform: [12, 0, 0, 12, 300, 600], width: 12, dir: 'ttb', fontName: 'f' } as unknown as TextItem;
     const upright = normalizeTextItemsForLayout([tilted, vertical, ...line(150, 600, ['Upright', 12])], { height: 792, transform: [1, 0, 0, -1, 0, 792] }, styles);
@@ -719,6 +892,10 @@ describe('PDF line reading order', () => {
         ...['One', 'Two', 'Three'].map((text, index) => line(200 - index * 60, 680 - index * 20, [text, 12])),
       ])).toEqual(['Huge', 'One', 'Two', 'Three']);
     }
+    // A smaller accent raised over a clipped capital reads after it by their
+    // true baselines.
+    expect(runOrder([[...line(72, 774, ['E', 36, 0, 25.2]), ...line(82.6, 777, ['´', 12, 0, 4]), ...line(97.2, 774, ['cole', 36, 0, 72])]]))
+      .toEqual(['E', '´', 'cole']);
     // Such a run keeps its clamped box, under a clipped line above it.
     expect(runOrder([line(100, 791, ['Header', 12]), inFont('vast', line(72, 780, ['Vast', 12]))])).toEqual(['Header', 'Vast']);
     // So do runs drawn so far above the page that their true boxes overflow there.
@@ -867,6 +1044,7 @@ describe('PDF line reading order', () => {
       ['text', [['a', 200, 89.14, 60, 12, 0.905], ['d', 60, 94.57, 3, 6, 0.905], ['b', 0, 97.47, 30, 6, 0.905], ['c', 48, 97.47, 9, 6, 0.905], ['e', 64, 95.71, 30, 18, 0.905]]],
       // One read with the joining run, or with a run on that line, is.
       ['text', [['a', 200.73, 196.17, 15.24, 12.7, 0.905], ['b', 219.29, 194.53, 68.99, 11.72, 0.7], ['c', 424.1, 187.41, 59.97, 16.93, 0.905]]],
+      ['text', [['c', 777.61, 346.51, 122.1, 14.63, 1], ['b', 713.94, 356.04, 59.77, 8.92, 0.7], ['a', 704.96, 355.07, 5.63, 9.38, 1]]],
       // A mark read with a drop cap reads with the line the cap opens.
       ['text', [['a', 0, 6, 10, 30, 0.905], ['b', 7.8, 13.07, 2, 6, 0.905], ['c', 11, 10, 3, 6, 0.905], ['d', 15, 13, 3, 5.5, 1], ['e', 24, 6.57, 60, 12, 0.905], ['f', 24, 22.29, 60, 12, 0.905]]],
       ['table', [['a', 108, 304.68, 115.14, 19.09, 0.905], ['b', 227.56, 314.37, 36.7, 10.39, 0.905], ['c', 265.62, 310.12, 138.1, 19.09, 0.905], ['d', 425.3, 298.71, 62.06, 29.24, 0.905], ['e', 492.64, 306.96, 134.37, 19.09, 0.905], ['f', 632.74, 309.98, 84.77, 19.09, 0.905]]],
