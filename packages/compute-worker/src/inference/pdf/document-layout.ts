@@ -160,9 +160,11 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
     }
     const row = rowOf(run);
     const reach = Math.ceil(run.height / LINE_TOLERANCE) + 1;
-    // A run spanning more rows than there are, as a malformed font size may
-    // make, takes those within its reach.
-    if (2 * reach >= rows.size) return [...rows].filter(([at]) => Math.abs(at - row) <= reach).map(([, others]) => others);
+    // A run spanning more rows than there are, or on rows too far off to count
+    // one by one, as a malformed PDF may make, takes those within its reach.
+    if (2 * reach >= rows.size || !Number.isSafeInteger(Math.abs(row) + reach)) {
+      return [...rows].filter(([at]) => Math.abs(at - row) <= reach).map(([, others]) => others);
+    }
     const near: PdfTextItem[][] = [];
     for (let at = row - reach; at <= row + reach; at += 1) near.push(rows.get(at) ?? []);
     return near;

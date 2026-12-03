@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { TextItem } from 'pdfjs-dist/types/src/display/api';
 import { mergeTextWithRegions, type LayoutRegion } from '../../../src/inference/pdf/document-layout';
 import { normalizeTextItemsForLayout } from '../../../src/inference/pdf/normalize-text';
@@ -165,9 +165,7 @@ describe('PDF line reading order', () => {
       line(72, 513, ['Alder', 8]), line(192, 513, ['North', 8]), line(312, 513, ['Active', 8]),
       line(72, 501, ['Birch', 18]), line(230, 501, ['50', 20]), line(312, 501, ['Closed', 18]),
     ], 'table')[0]!.items.map((item) => item.text);
-    expect([...reaching].sort()).toEqual(['50', 'Active', 'Alder', 'Birch', 'Closed', 'North']);
-    expect(Math.min(reaching.indexOf('Birch'), reaching.indexOf('Closed')))
-      .toBeGreaterThan(Math.max(...['Alder', 'North', 'Active'].map((cell) => reaching.indexOf(cell))));
+    expect(reaching).toEqual(['Alder', 'North', 'Active', 'Birch', '50', 'Closed']);
   });
 
   test('keeps adjacent lines apart', () => {
@@ -665,11 +663,18 @@ describe('PDF line reading order', () => {
       .toEqual(['Header', 'Footer was read.', '.']);
     expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(110.4, 786.55, ['Detail', 12, 0, 33]), ...line(200, 791, ['page 1', 12, 0, 33])]]))
       .toEqual(['Header', 'Detail', 'page 1']);
-    // Pieces of a huge size, as a malformed PDF may set, are checked against the runs there are, not every baseline they span.
-    const huge = [{ text: 'ab', x: 100 }, { text: 'cd', x: 120 }].map((run) => ({ ...run, y: 0, width: 20, height: 5e7, baselineShare: 0.8 }));
-    const started = performance.now();
-    expect(mergeTextWithRegions([{ bbox: [0, 0, 918, 1e8], label: 'text' }], huge)[0]!.items.map((item) => item.text)).toEqual(['ab', 'cd']);
-    expect(performance.now() - started).toBeLessThan(1000);
+    // Pieces of a huge size, as a malformed PDF may set, are checked against the baselines there are, not every one they span.
+    const huge = [{ text: 'ab', x: 100 }, { text: 'cd', x: 120 }].map((run) => ({ ...run, y: 0, width: 20, height: 1e5, baselineShare: 0.8 }));
+    const lookups = vi.spyOn(Map.prototype, 'get');
+    try {
+      expect(mergeTextWithRegions([{ bbox: [0, 0, 918, 2e5], label: 'text' }], huge)[0]!.items.map((item) => item.text)).toEqual(['ab', 'cd']);
+      expect(lookups.mock.calls.length).toBeLessThan(1000);
+    } finally {
+      lookups.mockRestore();
+    }
+    // So are pieces drawn far above the page, on baselines too far off to count one by one.
+    expect(runOrder([line(72, 1e17, ['ab', 1, 0, 2], ['cd', 1, 0, 2]), ...['One', 'Two', 'Three', 'Four'].map((text, index) => line(72, 700 - index * 20, [text, 12]))]))
+      .toEqual(['ab', 'cd', 'One', 'Two', 'Three', 'Four']);
   });
 
   test('uses baselines only on upright pages and for horizontal runs', () => {
