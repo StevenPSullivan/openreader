@@ -120,13 +120,13 @@ describe('PDF line reading order', () => {
 
     // A mixed-size upper row, and a lower-row value whose top matches two of its
     // cells. The value's box reaches into the upper row, as a run spanning two
-    // lines does, so nothing moves across it; the upper row still reads in order.
+    // lines does, so nothing moves across it; each row still reads in order.
     const reachingValue = readAtRenderScale([
       line(72, 513, ['Alder', 12]), line(192, 513, ['North', 10]), line(312, 513, ['Active', 12]),
       line(72, 501, ['Birch', 12]), line(230, 501, ['50', 24]), line(312, 501, ['Closed', 12]),
     ], 'table')[0]!.items.map((item) => item.text);
     expect(reachingValue.slice(0, 3)).toEqual(['Alder', 'North', 'Active']);
-    expect([...reachingValue.slice(3)].sort()).toEqual(['50', 'Birch', 'Closed']);
+    expect(reachingValue.slice(3)).toEqual(['Birch', '50', 'Closed']);
 
     // On an 11 pt row pitch the top order already puts that value inside the
     // upper row; the lower row's other cells still stay out of it.
@@ -222,19 +222,19 @@ describe('PDF line reading order', () => {
       line(72, 600, ['Hydrogen is H', 12], ['2', 8, -4]),
       line(72, 588, ['Volume is m', 12], ['3', 6, 8]),
     ]);
-    expectBefore(adjacent, '2', '3');
+    expect(adjacent).toEqual(['Hydrogen is H', '2', 'Volume is m', '3']);
     // A lower row's superscript raised onto the upper row's baseline stays with its word.
     const raised = readAtRenderScale([
       line(72, 515.7, ['Alpha', 8]), line(296, 515.7, ['Gamma', 8]),
       line(72, 509.15, ['Delta', 10]), line(97, 515.63, ['2', 5.3]),
     ], 'table')[0]!.items.map((item) => item.text);
-    expectBefore(raised, 'Gamma', '2');
+    expect(raised).toEqual(['Alpha', 'Gamma', 'Delta', '2']);
     // A raised note number a word space before its text, on the upper row's baseline.
     const note = readAtRenderScale([
       line(72, 600, ['Upper', 10, 0, 40]), line(200, 600, ['Limit', 10, 0, 30]),
       line(150, 600, ['1', 6, 0, 3]), line(156.7, 594, ['Estimated only', 10, 0, 70]),
     ], 'table')[0]!.items.map((item) => item.text);
-    expectBefore(note, 'Limit', '1');
+    expect(note).toEqual(['Upper', 'Limit', '1', 'Estimated only']);
     // And one set two thirds of an em before its text.
     expect(readAtRenderScale([
       line(72, 513, ['Alder', 10]), line(230, 513, ['Limit', 10]),
@@ -262,7 +262,7 @@ describe('PDF line reading order', () => {
       line(72, 600, ['Hydrogen is H', 12], ['2', 8, -4]),
       line(72, 588, ['Volume is m', 12], ['3', 6, 8]),
     ], 'table')[0]!.items.map((item) => item.text);
-    expectBefore(inTable, '2', '3');
+    expect(inTable).toEqual(['Laboratory sample values', 'Measured at the north station', 'Hydrogen is H', '2', 'Volume is m', '3']);
     // A small cell alone on its row, just clear of a larger cell beside it on
     // the next row, is not its mark.
     expect(readAtRenderScale([
@@ -630,6 +630,16 @@ describe('PDF line reading order', () => {
       [...line(72, 686, ['levels increase.', 12, 0, 88]), ...line(160, 690.75, ['[', 9.6, 0, 3.2], ['15', 9.6, 0, 9.6], [']', 9.6, 0, 3.2])],
       line(72, 672, ['The next line follows.', 12]),
     ])).toEqual(['as atmospheric CO2', 'levels increase.', '[', '15', ']', 'The next line follows.']);
+    // A run with no baseline starting there on another line leaves the pieces whole.
+    expect(runOrder([
+      line(72, 700, ['as atmospheric CO2', 12, 0, 110]),
+      [...line(72, 686, ['levels increase.', 12, 0, 88]), ...line(160, 690.75, ['[', 9.6, 0, 3.2], ['15', 9.6, 0, 9.6], [']', 9.6, 0, 3.2])],
+      line(72, 672, ['The next line follows.', 12]),
+      [{ str: 'V', transform: [12, 0, 0, 12, 163.2, 300], width: 12, dir: 'ttb', fontName: 'f' } as unknown as TextItem],
+    ])).toEqual(['as atmospheric CO2', 'levels increase.', '[', '15', ']', 'The next line follows.', 'V']);
+    // A mark set over the join of two pieces reads between them.
+    expect(runOrder([[...line(72, 600, ['Value', 12, 0, 30]), ...line(101.5, 605, ['2', 7, 0, 3.5]), ...line(102.4, 600, ['nd part', 12, 0, 40])]]))
+      .toEqual(['Value', '2', 'nd part']);
     // A first line beside a drop cap, in touching pieces or in one run, reads the same.
     const beside = (first: TextItem[]) => runOrder([
       line(72, 465.5, ['O', 19, 0, 28.5]), first,
@@ -642,6 +652,11 @@ describe('PDF line reading order', () => {
       ...line(136.22, 600, ['B', 5.46, 0, 29.32]), ...line(72, 600, ['A', 9.01, 0, 60.66]),
       ...line(150.11, 601.21, ['m', 6.71, 0, 8.38]), ...line(132.66, 601.2, ['.', 9.01, 0, 3.37]),
     ]])).toEqual(['A', '.', 'B', 'm']);
+    // A run with no baseline, here in vertical writing, starting by the next piece keeps the pieces apart.
+    const vertical = { str: 'V', transform: [12, 0, 0, 12, 101.97, 500], width: 0.25, dir: 'ttb', fontName: 'f' } as unknown as TextItem;
+    expect(runOrder([[...line(72, 500, ['Pieceo', 12, 0, 30]), ...line(102.6, 500, ['ne', 12, 0, 12]), vertical]])).toEqual(['Pieceo', 'V', 'ne']);
+    const inside = { str: 'V', transform: [12, 0, 0, 12, 90, 500], width: 1, dir: 'ttb', fontName: 'f' } as unknown as TextItem;
+    expect(runOrder([[...line(72, 500, ['Pieceo', 12, 0, 30]), ...line(102.4, 500, ['ne', 12, 0, 12]), inside]])).toEqual(['Pieceo', 'V', 'ne']);
     // Lines clipped by the top page edge have distinct true baselines, so are not pieces of one run.
     expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(108, 784, ['Footer was read.', 12, 0, 96]), ...line(204, 791, ['.', 12, 0, 3])]]))
       .toEqual(['Header', '.', 'Footer was read.']);
@@ -799,6 +814,11 @@ describe('PDF line reading order', () => {
       ['text', [['a', 108, 374.23, 82.53, 14.8, 0.905], ['b', 194.54, 374.23, 145.62, 14.8, 0.905], ['c', 108, 383.23, 0.86, 9.87, 0.905], ['d', 108.75, 383.23, 2.14, 9.87, 0.905], ['e', 111.17, 383.23, 2.93, 9.87, 0.905], ['f', 126.07, 388.2, 69.42, 14.8, 0.905]]],
       // An accent in two pieces at its letter's origin reads after the letter, in its first piece's place.
       ['table', [['c', 306.81, 369.52, 2.33, 18.4, 1], ['a', 303.3, 369.52, 11.04, 18.4, 1], ['b', 303.3, 369.52, 3.19, 18.4, 1]]],
+      // A run of the pieces' size at the next piece's origin, its baseline over the line tolerance off, leaves them whole.
+      ['text', [['c', 220.31, 334.41, 5.7, 19, 1], ['b', 220.31, 336.59, 11.4, 19, 1], ['a', 108, 335.84, 112.31, 19, 1]]],
+      // So does a larger run overlaid across the join on nearly their baseline, and a smaller one at the first piece's origin.
+      ['text', [['a', 190.53, 192.15, 2.9, 12.33, 0.905], ['b', 193.85, 192.15, 4.49, 12.33, 0.905], ['c', 192.63, 192.49, 7.47, 12.45, 0.905]]],
+      ['table', [['a', 414.87, 209.4, 60.46, 10.4, 1], ['c', 450.22, 205.84, 76.96, 25.65, 1], ['b', 414.87, 205.84, 35.39, 25.65, 1]]],
       // Runs of a line with runs of their size further along are a line of text, not a label, so its marks stay in place.
       ['text', [['a', 143.59, 440.98, 112.43, 12.84, 0.7], ['b', 259.26, 440.98, 64.26, 12.84, 0.7], ['c', 323.38, 438.19, 5.59, 9.32, 0.7], ['d', 333, 438.28, 11.06, 9.22, 0.7], ['e', 348.1, 440.98, 41.3, 12.84, 0.7], ['f', 397.29, 443.03, 70.67, 9.91, 0.7]]],
       // Runs of one size with a mark set between them are not one label, in text and in a formula.
@@ -808,6 +828,8 @@ describe('PDF line reading order', () => {
       ['text', [['a', 200, 89.14, 60, 12, 0.905], ['d', 60, 94.57, 3, 6, 0.905], ['b', 0, 97.47, 30, 6, 0.905], ['c', 48, 97.47, 9, 6, 0.905], ['e', 64, 95.71, 30, 18, 0.905]]],
       // One read with the joining run, or with a run on that line, is.
       ['text', [['a', 200.73, 196.17, 15.24, 12.7, 0.905], ['b', 219.29, 194.53, 68.99, 11.72, 0.7], ['c', 424.1, 187.41, 59.97, 16.93, 0.905]]],
+      // A mark read with a drop cap reads with the line the cap opens.
+      ['text', [['a', 0, 6, 10, 30, 0.905], ['b', 7.8, 13.07, 2, 6, 0.905], ['c', 11, 10, 3, 6, 0.905], ['d', 15, 13, 3, 5.5, 1], ['e', 24, 6.57, 60, 12, 0.905], ['f', 24, 22.29, 60, 12, 0.905]]],
       ['table', [['a', 108, 304.68, 115.14, 19.09, 0.905], ['b', 227.56, 314.37, 36.7, 10.39, 0.905], ['c', 265.62, 310.12, 138.1, 19.09, 0.905], ['d', 425.3, 298.71, 62.06, 29.24, 0.905], ['e', 492.64, 306.96, 134.37, 19.09, 0.905], ['f', 632.74, 309.98, 84.77, 19.09, 0.905]]],
       // A label's words share its result only at its size and position, and the text beside it per line.
       ['text', [['a', 70, 49.71, 60, 18, 0.905], ['b', 40, 57.65, 30, 27.9, 0.905], ['c', 90, 56.48, 4, 28.2, 0.905], ['e', 100, 57.56, 30, 27, 0.905], ['f', 131.5, 71.64, 200, 12, 0.905], ['d', 120, 65.14, 6, 12, 0.905]]],

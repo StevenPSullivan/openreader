@@ -123,30 +123,66 @@ function cachedPerRun<T>(compute: (run: PdfTextItem) => T): (run: PdfTextItem) =
 // Runs of one size and font metrics (their baseline at one share of their
 // height) on one baseline that touch within rounding are pieces of one run, as
 // pdf.js may split a string, such as a note number at its brackets, unless
-// another run on the line starts where the next piece does, as a letter and
-// its accent drawn at one origin do. Returns each run they make up, mapped to
-// its pieces left to right.
+// another run on the line starts where the next piece does, as a letter and its
+// accent drawn at one origin do, or a smaller run level with the next piece
+// starts after the piece before it and by the next one's start, as a mark set
+// over the join does. Returns each run they make up, mapped to its pieces left
+// to right.
 function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
   const joined = new Map<PdfTextItem, PdfTextItem[]>();
   // Baselines by the true box, as a box clipped by the top page edge is moved down.
   const baseline = (run: PdfTextItem) => baselineOf(run)! - run.height * (run.clippedShare ?? 0);
   const located = items.filter((run) => baselineOf(run) !== undefined);
-  const byX = [...located].sort((a, b) => a.x - b.x);
-  // Another run than these pieces starts where the run does, on its line.
-  const sharesStart = (run: PdfTextItem, pieces: PdfTextItem[]) => {
+  // The first of these runs, by x, starting at or after x.
+  const firstFrom = (runs: PdfTextItem[], x: number) => {
     let low = 0;
-    let high = byX.length;
+    let high = runs.length;
     while (low < high) {
       const middle = (low + high) >> 1;
-      if (byX[middle]!.x < run.x - ROUNDING) low = middle + 1;
+      if (runs[middle]!.x < x) low = middle + 1;
       else high = middle;
     }
-    for (let index = low; index < byX.length && byX[index]!.x <= run.x + ROUNDING; index += 1) {
-      const other = byX[index]!;
-      if (other !== run && !pieces.includes(other)
-        && Math.abs(baseline(other) - baseline(run)) <= LINE_TOLERANCE) return true;
+    return low;
+  };
+  // Runs by baseline, two units to a row, each row by x.
+  const rowOf = (run: PdfTextItem) => Math.floor(baseline(run) / LINE_TOLERANCE);
+  let rows: Map<number, PdfTextItem[]> | undefined;
+  // The rows within the run's height of its baseline.
+  const rowsNear = (run: PdfTextItem) => {
+    if (!rows) {
+      rows = new Map();
+      for (const other of located) {
+        const known = rows.get(rowOf(other));
+        if (known) known.push(other);
+        else rows.set(rowOf(other), [other]);
+      }
+      for (const row of rows.values()) row.sort((a, b) => a.x - b.x);
     }
-    return false;
+    const row = rowOf(run);
+    const reach = Math.ceil(run.height / LINE_TOLERANCE) + 1;
+    const near: PdfTextItem[][] = [];
+    for (let at = row - reach; at <= row + reach; at += 1) near.push(rows.get(at) ?? []);
+    return near;
+  };
+  // Another run than the pieces starts where the run does on its line, or
+  // after the last piece's start and by the run's: one smaller than the run,
+  // its middle in the run's box, or one whose baseline is unknown, its box
+  // crossing the run's.
+  const unplaced = items.filter((run) => baselineOf(run) === undefined).sort((a, b) => a.x - b.x);
+  const startsBetween = (pieces: PdfTextItem[], run: PdfTextItem) => {
+    const previous = pieces[pieces.length - 1]!;
+    return [...rowsNear(run), unplaced].some((others) => {
+      for (let index = firstFrom(others, Math.min(previous.x, run.x - ROUNDING));
+        index < others.length && others[index]!.x <= run.x + ROUNDING; index += 1) {
+        const other = others[index]!;
+        if (other === run || pieces.includes(other)) continue;
+        const after = other.x > previous.x;
+        if (others === unplaced ? after && other.y < run.y + run.height && run.y < other.y + other.height
+          : (other.x >= run.x - ROUNDING && Math.abs(baseline(other) - baseline(run)) <= LINE_TOLERANCE)
+            || (after && other.height < run.height && level(other, run))) return true;
+      }
+      return false;
+    });
   };
   located.sort((a, b) => a.height - b.height || a.baselineShare! - b.baselineShare! || baseline(a) - baseline(b));
   for (let start = 0; start < located.length;) {
@@ -163,12 +199,13 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
       // Each piece starts after the one before it, so runs drawn at one origin keep their order.
       for (index += 1; index < band.length && Math.abs(band[index]!.x - right) <= ROUNDING
         && band[index]!.x > pieces[pieces.length - 1]!.x
-        && !sharesStart(band[index]!, pieces); index += 1) {
+        && !startsBetween(pieces, band[index]!); index += 1) {
         pieces.push(band[index]!);
         right = Math.max(right, band[index]!.x + band[index]!.width);
       }
       if (pieces.length > 1) {
-        joined.set({ ...pieces[0]!, text: pieces.map((piece) => piece.text).join(''), width: right - pieces[0]!.x }, pieces);
+        const text = pieces.map((piece) => piece.text).join('');
+        joined.set({ ...pieces[0]!, text, width: right - pieces[0]!.x }, pieces);
       }
     }
   }
@@ -188,7 +225,8 @@ function sortReadingOrder(items: PdfTextItem[]): PdfTextItem[] {
   const runOf = new Map<PdfTextItem, PdfTextItem | undefined>();
   for (const [run, pieces] of joined) pieces.forEach((piece, index) => runOf.set(piece, index === 0 ? run : undefined));
   const originals = new Map<PdfTextItem, PdfTextItem>();
-  const runs = items.flatMap((run) => (runOf.has(run) ? (runOf.get(run) ? [runOf.get(run)!] : []) : [run])).map((run) => {
+  const kept = items.flatMap((run) => (runOf.has(run) ? (runOf.get(run) ? [runOf.get(run)!] : []) : [run]));
+  const runs = kept.map((run) => {
     if (!run.clippedShare) return run;
     const unclipped = { ...run, y: run.y - run.height * run.clippedShare };
     originals.set(unclipped, run);
@@ -359,8 +397,8 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     // word's neighbours are the label's, so take the same result.
     const same = (word: PdfTextItem) => word.y === run.y && word.height === run.height
       && word.baselineShare === run.baselineShare;
-    if (label.length > 1
-      && label.every((word, index) => same(word) && before(word) === label[index - 1] && after(word) === label[index + 1])) {
+    if (label.length > 1 && label.every((word, index) => (
+      same(word) && before(word) === label[index - 1] && after(word) === label[index + 1]))) {
       for (const word of label) if (!labels.has(word)) labels.set(word, inLine ? [word] : label);
     }
     return labels.get(run)!;
@@ -579,10 +617,11 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   // joins the line above as cells centered in a row do: both have runs, the
   // text of one lies within the other line, level with one of its runs, or the
   // two texts' tops match as upstream reads one line, or one of its runs is the
-  // next word of one on that line, and the two sit side by side. It also joins when the two texts are level with each other, each
-  // middle within the other's box, and the shorter is beside the other line's
-  // text, as a mark set off no word is, unless either text may be a drop cap,
-  // as one that opens no line beside the lines kerned into it is.
+  // next word of one on that line, and the two sit side by side. It also joins
+  // when the two texts are level with each other, each middle within the
+  // other's box, and the shorter is beside the other line's text, as a mark set
+  // off no word is, unless either text may be a drop cap, as one that opens no
+  // line beside the lines kerned into it is.
   type Line = { runs: PdfTextItem[]; groups: PdfTextItem[][]; text: PdfTextItem; top: number; bottom: number };
   const within = (run: PdfTextItem, line: Line) => (
     run.y >= line.top - ROUNDING && run.y + run.height <= line.bottom + ROUNDING
@@ -590,14 +629,18 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   const centeredIn = (inner: Line, outer: Line) => (
     within(inner.text, outer) && outer.runs.some((run) => level(run, inner.text))
   );
+  // The baselines a run reads on: its anchor's, or the line a cap opens.
+  const homeOf = (run: PdfTextItem): PdfTextItem[] => {
+    const anchor = anchorOf(run);
+    return anchor ? homeOf(anchor) : opensGroup(run) ?? groupOf.get(run)!;
+  };
   // A run of its size on the line's baselines, level with it and beside it
   // within its height, as the next word of a line set at slightly different
   // heights, or of a justified line, is. A mark or cap there is one only when
   // the run it reads with is on that line or the run's.
   const readsWith = (other: PdfTextItem, line: Line, run: PdfTextItem) => {
-    const anchor = anchorOf(other);
-    const group = anchor ? groupOf.get(anchor)! : opensGroup(other);
-    return !group || group === groupOf.get(run) || line.groups.includes(group);
+    const group = homeOf(other);
+    return group === groupOf.get(run) || line.groups.includes(group);
   };
   const nextWord = (run: PdfTextItem, line: Line) => line.groups.some((group) => (
     across(group, run.x - run.height, run.x + run.width + run.height).some((other) => (
@@ -635,10 +678,7 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     }
     lineOfGroup.set(group, lines.at(-1)!);
   }
-  const lineOf = (run: PdfTextItem): Line => {
-    const anchor = anchorOf(run);
-    return anchor ? lineOf(anchor) : lineOfGroup.get(opensGroup(run) ?? groupOf.get(run)!)!;
-  };
+  const lineOf = (run: PdfTextItem): Line => lineOfGroup.get(homeOf(run))!;
   for (const run of located) if (anchorOf(run) || opensGroup(run)) lineOf(run).runs.push(run);
 
   // Each line left to right, keeping the top order for runs at one x. A run
