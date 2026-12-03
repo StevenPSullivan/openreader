@@ -24,6 +24,8 @@ function readAtRenderScale(lines: TextItem[][], label: LayoutRegion['label'] = '
     // A font without metrics, so its full height sits above the baseline.
     tall: {},
     huge: { ascent: 1e308 },
+    // One that places its run but not at the render scale.
+    vast: { ascent: 1.1e307 },
   }).map((item) => ({
     ...item,
     x: item.x * scale,
@@ -139,6 +141,7 @@ describe('PDF line reading order', () => {
     const upperRow = ['Alder', 'North', 'Active'].map((cell) => tight.indexOf(cell));
     expect(upperRow).toEqual([...upperRow].sort((a, b) => a - b));
     expect(Math.min(tight.indexOf('Birch'), tight.indexOf('Closed'))).toBeGreaterThan(Math.max(...upperRow));
+    expect(tight.indexOf('Birch')).toBeLessThan(tight.indexOf('Closed'));
 
     // A large cell above a smaller one in its column does not make that cell a marker.
     const tableOf = (lines: TextItem[][]) => readAtRenderScale(lines, 'table')[0]!.items.map((item) => item.text);
@@ -703,11 +706,20 @@ describe('PDF line reading order', () => {
     ])).toEqual(['Clipped header', 'Small line below.']);
     const clipped = normalizeTextItemsForLayout(line(72, 785, ['Clipped', 12]), { height: 792, transform: [1, 0, 0, -1, 0, 792] }, { f: { ascent: 0.905 } });
     expect(clipped.map(({ y, baselineShare, clippedShare }) => [y, baselineShare?.toFixed(3), clippedShare?.toFixed(3)])).toEqual([[0, '0.905', '0.322']]);
-    // A font ascent too large to place leaves its run's baseline unknown.
-    expect(runOrder([
-      inFont('huge', line(300, 700, ['Huge', 12])),
-      ...['One', 'Two', 'Three'].map((text, index) => line(200 - index * 60, 680 - index * 20, [text, 12])),
-    ])).toEqual(['Huge', 'One', 'Two', 'Three']);
+    // A font ascent too large to place leaves its run's baseline unknown,
+    // whether it overflows on the page or at the render scale.
+    for (const font of ['huge', 'vast']) {
+      expect(runOrder([
+        inFont(font, line(300, 700, ['Huge', 12])),
+        ...['One', 'Two', 'Three'].map((text, index) => line(200 - index * 60, 680 - index * 20, [text, 12])),
+      ])).toEqual(['Huge', 'One', 'Two', 'Three']);
+    }
+    // Such a run keeps its clamped box, under a clipped line above it.
+    expect(runOrder([line(100, 791, ['Header', 12]), inFont('vast', line(72, 780, ['Vast', 12]))])).toEqual(['Header', 'Vast']);
+    // So do runs drawn so far above the page that their true boxes overflow there.
+    expect(runOrder([line(300, 1.5e308, ['Far', 12]), line(100, 1.6e308, ['Farther', 12]), line(72, 700, ['Body', 12])])).toEqual(['Farther', 'Far', 'Body']);
+    const huge = normalizeTextItemsForLayout(inFont('huge', line(300, 700, ['Huge', 12])), { height: 792, transform: [1, 0, 0, -1, 0, 792] }, { huge: { ascent: 1e308 } });
+    expect(huge.map(({ y, baselineShare, clippedShare }) => [y, baselineShare, clippedShare])).toEqual([[0, undefined, undefined]]);
   });
 
   test('keeps a run with no baseline after the run before it from the top', () => {

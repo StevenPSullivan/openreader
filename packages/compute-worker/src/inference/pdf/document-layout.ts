@@ -53,9 +53,13 @@ function contains(region: LayoutRegion, item: PdfTextItem): boolean {
   return c.x >= region.bbox[0] && c.x <= region.bbox[2] && c.y >= region.bbox[1] && c.y <= region.bbox[3];
 }
 
-const baselineOf = (item: PdfTextItem) => (
-  item.baselineShare === undefined ? undefined : item.y + item.height * item.baselineShare
-);
+// A box too far off to place, as a font ascent overflowing at the render
+// scale gives, locates no baseline.
+const baselineOf = (item: PdfTextItem) => {
+  if (item.baselineShare === undefined) return undefined;
+  const baseline = item.y + item.height * item.baselineShare;
+  return Number.isFinite(baseline - item.height * (item.clippedShare ?? 0)) ? baseline : undefined;
+};
 // Upstream reads boxes whose tops are this close as one line; runs whose
 // baselines are this close share one.
 const LINE_TOLERANCE = 2;
@@ -234,7 +238,7 @@ function sortReadingOrder(items: PdfTextItem[]): PdfTextItem[] {
   const originals = new Map<PdfTextItem, PdfTextItem>();
   const kept = items.flatMap((run) => (runOf.has(run) ? (runOf.get(run) ? [runOf.get(run)!] : []) : [run]));
   const runs = kept.map((run) => {
-    if (!run.clippedShare) return run;
+    if (!run.clippedShare || baselineOf(run) === undefined) return run;
     const unclipped = { ...run, y: run.y - run.height * run.clippedShare };
     originals.set(unclipped, run);
     return unclipped;
