@@ -194,6 +194,8 @@ describe('PDF line reading order', () => {
     expect(runOrder([line(125, 604, ['Upper.', 12, 0, 36]), line(72, 600, ['Lower.', 12, 0, 36])])).toEqual(['Upper.', 'Lower.']);
     // And those beside each other but more than half their height apart.
     expect(runOrder([line(110, 609, ['Upper.', 12, 0, 36]), line(72, 600, ['Lower.', 12, 0, 36])])).toEqual(['Upper.', 'Lower.']);
+    // Within half their height and a word space apart, they read as one line.
+    expect(runOrder([line(110.4, 604, ['Upper.', 12, 0, 36]), line(72, 600, ['Lower.', 12, 0, 36])])).toEqual(['Lower.', 'Upper.']);
 
     // A large run at the right reaching into the line above reads on its own
     // baseline, the second line, after the first line.
@@ -643,6 +645,11 @@ describe('PDF line reading order', () => {
     // Lines clipped by the top page edge have distinct true baselines, so are not pieces of one run.
     expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(108, 784, ['Footer was read.', 12, 0, 96]), ...line(204, 791, ['.', 12, 0, 3])]]))
       .toEqual(['Header', '.', 'Footer was read.']);
+    // A run level with the clipped line's word beside it reads as its next word, as on the rest of the page.
+    expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(108, 786.55, ['Footer was read.', 12, 0, 96]), ...line(204, 791, ['.', 12, 0, 3])]]))
+      .toEqual(['Header', 'Footer was read.', '.']);
+    expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(110.4, 786.55, ['Detail', 12, 0, 33]), ...line(200, 791, ['page 1', 12, 0, 33])]]))
+      .toEqual(['Header', 'Detail', 'page 1']);
   });
 
   test('uses baselines only on upright pages and for horizontal runs', () => {
