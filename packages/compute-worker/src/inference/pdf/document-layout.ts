@@ -147,7 +147,10 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
   // Runs by baseline, two units to a row, each row by x.
   const rowOf = (run: PdfTextItem) => Math.floor(baseline(run) / LINE_TOLERANCE);
   let rows: Map<number, PdfTextItem[]> | undefined;
-  // The rows within the run's height of its baseline.
+  // The furthest any run's baseline lies from its box's middle.
+  let offset = 0;
+  // The rows holding every run on the run's baseline or with its middle in the
+  // run's box: within half its height and twice that offset of its baseline.
   const rowsNear = (run: PdfTextItem) => {
     if (!rows) {
       rows = new Map();
@@ -155,16 +158,15 @@ function joinPieces(items: PdfTextItem[]): Map<PdfTextItem, PdfTextItem[]> {
         const known = rows.get(rowOf(other));
         if (known) known.push(other);
         else rows.set(rowOf(other), [other]);
+        offset = Math.max(offset, Math.abs(baseline(other) - middleOf(other)));
       }
       for (const row of rows.values()) row.sort((a, b) => a.x - b.x);
     }
     const row = rowOf(run);
-    const reach = Math.ceil(run.height / LINE_TOLERANCE) + 1;
-    // A run spanning more rows than there are, or on rows too far off to count
-    // one by one, as a malformed PDF may make, takes those within its reach.
-    if (2 * reach >= rows.size || !Number.isSafeInteger(Math.abs(row) + reach)) {
-      return [...rows].filter(([at]) => Math.abs(at - row) <= reach).map(([, others]) => others);
-    }
+    const reach = Math.ceil(Math.max(run.height / 2 + 2 * offset, LINE_TOLERANCE) / LINE_TOLERANCE) + 1;
+    // A run spanning more rows than there are, as a malformed font size or text
+    // far off the page makes, takes those within its reach.
+    if (2 * reach >= rows.size) return [...rows].filter(([at]) => Math.abs(at - row) <= reach).map(([, others]) => others);
     const near: PdfTextItem[][] = [];
     for (let at = row - reach; at <= row + reach; at += 1) near.push(rows.get(at) ?? []);
     return near;

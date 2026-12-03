@@ -672,7 +672,7 @@ describe('PDF line reading order', () => {
     } finally {
       lookups.mockRestore();
     }
-    // So are pieces drawn far above the page, on baselines too far off to count one by one.
+    // So are pieces drawn far above the page, their true baselines too far off to count one by one.
     expect(runOrder([line(72, 1e17, ['ab', 1, 0, 2], ['cd', 1, 0, 2]), ...['One', 'Two', 'Three', 'Four'].map((text, index) => line(72, 700 - index * 20, [text, 12]))]))
       .toEqual(['ab', 'cd', 'One', 'Two', 'Three', 'Four']);
   });
@@ -829,6 +829,12 @@ describe('PDF line reading order', () => {
       // So does a larger run overlaid across the join on nearly their baseline, and a smaller one at the first piece's origin.
       ['text', [['a', 190.53, 192.15, 2.9, 12.33, 0.905], ['b', 193.85, 192.15, 4.49, 12.33, 0.905], ['c', 192.63, 192.49, 7.47, 12.45, 0.905]]],
       ['table', [['a', 414.87, 209.4, 60.46, 10.4, 1], ['c', 450.22, 205.84, 76.96, 25.65, 1], ['b', 414.87, 205.84, 35.39, 25.65, 1]]],
+      // A mark level with the next piece holds them apart though its baseline is further off than their height, as theirs lies below their box.
+      ['text', [['a', 10, 100, 20, 40, 1.1], ['b', 29.5, 98.1, 1, 4, 0.7], ['c', 30, 100, 20, 40, 1.1]]],
+      // Or when its own lies far below its box, as a font's ascent may set.
+      ['text', [['a', 10, 0, 20, 24, 0.5], ['b', 29.8, 0, 1, 15, 10], ['c', 30, 0, 20, 24, 0.5]]],
+      // Or when theirs lies above their middle and its own below.
+      ['text', [['a', 10, 80, 20, 36, 0.06], ['b', 29.9, 110, 1, 8, 1.4], ['c', 30, 80, 20, 36, 0.06]]],
       // Runs of a line with runs of their size further along are a line of text, not a label, so its marks stay in place.
       ['text', [['a', 143.59, 440.98, 112.43, 12.84, 0.7], ['b', 259.26, 440.98, 64.26, 12.84, 0.7], ['c', 323.38, 438.19, 5.59, 9.32, 0.7], ['d', 333, 438.28, 11.06, 9.22, 0.7], ['e', 348.1, 440.98, 41.3, 12.84, 0.7], ['f', 397.29, 443.03, 70.67, 9.91, 0.7]]],
       // Runs of one size with a mark set between them are not one label, in text and in a formula.
