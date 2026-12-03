@@ -332,7 +332,10 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   // its baseline with no run beside it set between them (as a mark is), is
   // taken as one run: its words, left to right. Words of its size further
   // along its line make it a line of text, so each word stands alone.
-  const labelOf = cachedPerRun((run): PdfTextItem[] => {
+  const labels = new Map<PdfTextItem, PdfTextItem[]>();
+  const labelOf = (run: PdfTextItem): PdfTextItem[] => {
+    const known = labels.get(run);
+    if (known) return known;
     const group = groupOf.get(run)!;
     const reach = run.height + ROUNDING;
     const ofSize = (other: PdfTextItem) => Math.abs(other.height - run.height) <= ROUNDING;
@@ -350,15 +353,32 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     for (let word = before(run); word; word = before(word)) label.unshift(word);
     for (let word = after(run); word; word = after(word)) label.push(word);
     const words = new Set(label);
-    if (label.length > 1 && group.some((other) => !words.has(other) && ofSize(other))) return [run];
-    return label;
-  });
+    const inLine = label.length > 1 && group.some((other) => !words.has(other) && ofSize(other));
+    labels.set(run, inLine ? [run] : label);
+    // Its words at its height and baselines walk to the same words when each
+    // word's neighbours are the label's, so take the same result.
+    const same = (word: PdfTextItem) => word.y === run.y && word.height === run.height
+      && word.baselineShare === run.baselineShare;
+    if (label.length > 1
+      && label.every((word, index) => same(word) && before(word) === label[index - 1] && after(word) === label[index + 1])) {
+      for (const word of label) if (!labels.has(word)) labels.set(word, inLine ? [word] : label);
+    }
+    return labels.get(run)!;
+  };
   // The text of a cap's own line: its widest run outside the cap's label.
+  // Per label and line, as the label's words share them.
+  const textBeside = new Map<PdfTextItem[], Map<PdfTextItem[], PdfTextItem | undefined>>();
   const lineText = (own: PdfTextItem[], run: PdfTextItem) => {
     const label = labelOf(run);
     if (label.length === 1) return widestOther(own, run);
-    const rest = own.filter((other) => !label.includes(other));
-    return rest.length > 0 ? widest(rest) : undefined;
+    let byLine = textBeside.get(label);
+    if (!byLine) textBeside.set(label, byLine = new Map());
+    if (!byLine.has(own)) {
+      const words = new Set(label);
+      const rest = own.filter((other) => !words.has(other));
+      byLine.set(own, rest.length > 0 ? widest(rest) : undefined);
+    }
+    return byLine.get(own);
   };
 
   // A drop cap begins its line, with nothing level with it to its left on any
