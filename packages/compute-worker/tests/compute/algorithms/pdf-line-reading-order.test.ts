@@ -665,6 +665,11 @@ describe('PDF line reading order', () => {
       .toEqual(['Header', 'Footer was read.', '.']);
     expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(110.4, 786.55, ['Detail', 12, 0, 33]), ...line(200, 791, ['page 1', 12, 0, 33])]]))
       .toEqual(['Header', 'Detail', 'page 1']);
+    // Pieces of a huge size, as a malformed PDF may set, are checked against the runs there are, not every baseline they span.
+    const huge = [{ text: 'ab', x: 100 }, { text: 'cd', x: 120 }].map((run) => ({ ...run, y: 0, width: 20, height: 5e7, baselineShare: 0.8 }));
+    const started = performance.now();
+    expect(mergeTextWithRegions([{ bbox: [0, 0, 918, 1e8], label: 'text' }], huge)[0]!.items.map((item) => item.text)).toEqual(['ab', 'cd']);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   test('uses baselines only on upright pages and for horizontal runs', () => {
@@ -837,7 +842,7 @@ describe('PDF line reading order', () => {
     ];
     for (const [label, runs] of cases) {
       const items = runs.map(([text, x, y, width, height, baselineShare]) => ({ text, x, y, width, height, baselineShare }));
-      expect(mergeTextWithRegions([{ bbox: [0, 0, 918, 1350], label }], items)[0]!.items.map((item) => item.text))
+      expect(mergeTextWithRegions([{ bbox: [0, 0, 918, 1350], label }], items)[0]!.items.map((item) => item.text), JSON.stringify(runs))
         .toEqual(runs.map(([text]) => text).sort());
     }
   });
