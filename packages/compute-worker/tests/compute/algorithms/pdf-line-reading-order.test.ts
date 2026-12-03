@@ -131,17 +131,13 @@ describe('PDF line reading order', () => {
     expect(reachingValue.slice(0, 3)).toEqual(['Alder', 'North', 'Active']);
     expect(reachingValue.slice(3)).toEqual(['Birch', '50', 'Closed']);
 
-    // On an 11 pt row pitch the top order already puts that value inside the
-    // upper row; the lower row's other cells still stay out of it.
+    // So do rows on an 11 pt pitch, where the top order puts that value inside
+    // the upper row.
     const tight = readAtRenderScale([
       line(72, 513, ['Alder', 12]), line(192, 513, ['North', 10]), line(312, 513, ['Active', 12]),
       line(72, 502, ['Birch', 12]), line(230, 502, ['50', 24]), line(312, 502, ['Closed', 12]),
     ], 'table')[0]!.items.map((item) => item.text);
-    expect([...tight].sort()).toEqual(['50', 'Active', 'Alder', 'Birch', 'Closed', 'North']);
-    const upperRow = ['Alder', 'North', 'Active'].map((cell) => tight.indexOf(cell));
-    expect(upperRow).toEqual([...upperRow].sort((a, b) => a - b));
-    expect(Math.min(tight.indexOf('Birch'), tight.indexOf('Closed'))).toBeGreaterThan(Math.max(...upperRow));
-    expect(tight.indexOf('Birch')).toBeLessThan(tight.indexOf('Closed'));
+    expect(tight).toEqual(['Alder', 'North', 'Active', 'Birch', '50', 'Closed']);
 
     // A large cell above a smaller one in its column does not make that cell a marker.
     const tableOf = (lines: TextItem[][]) => readAtRenderScale(lines, 'table')[0]!.items.map((item) => item.text);
