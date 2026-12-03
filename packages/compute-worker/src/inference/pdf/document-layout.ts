@@ -592,11 +592,17 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   );
   // A run of its size on the line's baselines, level with it and beside it
   // within its height, as the next word of a line set at slightly different
-  // heights, or of a justified line, is.
+  // heights, or of a justified line, is. A mark or cap there is one only when
+  // the run it reads with is on that line or the run's.
+  const readsWith = (other: PdfTextItem, line: Line, run: PdfTextItem) => {
+    const anchor = anchorOf(other);
+    const group = anchor ? groupOf.get(anchor)! : opensGroup(other);
+    return !group || group === groupOf.get(run) || line.groups.includes(group);
+  };
   const nextWord = (run: PdfTextItem, line: Line) => line.groups.some((group) => (
     across(group, run.x - run.height, run.x + run.width + run.height).some((other) => (
       Math.abs(other.height - run.height) <= ROUNDING && gapBetween(run, other) > -ROUNDING
-      && level(other, run)))));
+      && level(other, run) && readsWith(other, line, run)))));
   const lines: Line[] = [];
   const lineOfGroup = new Map<PdfTextItem[], Line>();
   const opened = new Set(located.map(opensGroup));
