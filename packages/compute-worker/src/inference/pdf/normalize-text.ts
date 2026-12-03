@@ -88,8 +88,8 @@ export function normalizeTextItemsForLayout(
         // The box locates the baseline only for a horizontal run on an upright
         // page, not for vertical writing. A box clamped to the top page edge also
         // records how far it was moved down, as a share of its height, so its
-        // true box can be read.
-        ...(upright && Number(item.transform[1] ?? 0) === 0 && item.dir !== 'ttb' ? {
+        // true box can be read. A box too far off to place has no baseline.
+        ...(upright && Number.isFinite(top) && Number(item.transform[1] ?? 0) === 0 && item.dir !== 'ttb' ? {
           baselineShare: topOffset / height,
           ...(top < 0 ? { clippedShare: -top / height } : {}),
         } : {}),

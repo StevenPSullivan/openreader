@@ -23,6 +23,7 @@ function readAtRenderScale(lines: TextItem[][], label: LayoutRegion['label'] = '
     low: { descent: -0.3 },
     // A font without metrics, so its full height sits above the baseline.
     tall: {},
+    huge: { ascent: 1e308 },
   }).map((item) => ({
     ...item,
     x: item.x * scale,
@@ -702,6 +703,11 @@ describe('PDF line reading order', () => {
     ])).toEqual(['Clipped header', 'Small line below.']);
     const clipped = normalizeTextItemsForLayout(line(72, 785, ['Clipped', 12]), { height: 792, transform: [1, 0, 0, -1, 0, 792] }, { f: { ascent: 0.905 } });
     expect(clipped.map(({ y, baselineShare, clippedShare }) => [y, baselineShare?.toFixed(3), clippedShare?.toFixed(3)])).toEqual([[0, '0.905', '0.322']]);
+    // A font ascent too large to place leaves its run's baseline unknown.
+    expect(runOrder([
+      inFont('huge', line(300, 700, ['Huge', 12])),
+      ...['One', 'Two', 'Three'].map((text, index) => line(200 - index * 60, 680 - index * 20, [text, 12])),
+    ])).toEqual(['Huge', 'One', 'Two', 'Three']);
   });
 
   test('keeps a run with no baseline after the run before it from the top', () => {
