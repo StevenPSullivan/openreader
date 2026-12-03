@@ -558,18 +558,25 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
   // Lines: each baseline's runs other than marks and drop caps. A baseline
   // joins the line above as cells centered in a row do: both have runs, the
   // text of one lies within the other line, level with one of its runs, or the
-  // two texts' tops match as upstream reads one line, and the two sit side by
-  // side. It also joins when the two texts are level with each other, each
+  // two texts' tops match as upstream reads one line, or one of its runs is the
+  // next word of one on that line, and the two sit side by side. It also joins when the two texts are level with each other, each
   // middle within the other's box, and the shorter is beside the other line's
   // text, as a mark set off no word is, unless either text may be a drop cap,
   // as one that opens no line beside the lines kerned into it is.
-  type Line = { runs: PdfTextItem[]; text: PdfTextItem; top: number; bottom: number };
+  type Line = { runs: PdfTextItem[]; groups: PdfTextItem[][]; text: PdfTextItem; top: number; bottom: number };
   const within = (run: PdfTextItem, line: Line) => (
     run.y >= line.top - ROUNDING && run.y + run.height <= line.bottom + ROUNDING
   );
   const centeredIn = (inner: Line, outer: Line) => (
     within(inner.text, outer) && outer.runs.some((run) => level(run, inner.text))
   );
+  // A run of its size on the line's baselines, level with it and beside it
+  // within its height, as the next word of a line set at slightly different
+  // heights, or of a justified line, is.
+  const nextWord = (run: PdfTextItem, line: Line) => line.groups.some((group) => (
+    across(group, run.x - run.height, run.x + run.width + run.height).some((other) => (
+      Math.abs(other.height - run.height) <= ROUNDING && gapBetween(run, other) > -ROUNDING
+      && level(other, run)))));
   const lines: Line[] = [];
   const lineOfGroup = new Map<PdfTextItem[], Line>();
   const opened = new Set(located.map(opensGroup));
@@ -577,14 +584,15 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
     const runs = group.filter((run) => !anchorOf(run) && !opensGroup(run));
     if (runs.length === 0 && !opened.has(group)) continue;
     const text = widest(runs.length ? runs : group);
-    const line: Line = { runs, text, top: text.y, bottom: text.y + text.height };
+    const line: Line = { runs, groups: [group], text, top: text.y, bottom: text.y + text.height };
     for (const run of runs) {
       line.top = Math.min(line.top, run.y);
       line.bottom = Math.max(line.bottom, run.y + run.height);
     }
     const last = lines.at(-1);
     const joins = last && ((runs.length > 0 && last.runs.length > 0
-      && (centeredIn(line, last) || centeredIn(last, line) || topsMatch(text, last.text))
+      && (centeredIn(line, last) || centeredIn(last, line) || topsMatch(text, last.text)
+        || runs.some((run) => nextWord(run, last)))
       && sideBySide(runs, last.runs))
       || (level(last.text, text) && level(text, last.text) && !capLine(text) && !capLine(last.text)
         && (text.height <= last.text.height
@@ -592,6 +600,7 @@ function readByLines(items: PdfTextItem[], drawn: (run: PdfTextItem) => PdfTextI
           : tallerBeside(last.text).some((other) => groupOf.get(other) === group))));
     if (joins) {
       last.runs.push(...runs);
+      last.groups.push(group);
       if (text.width > last.text.width) last.text = text;
       last.top = Math.min(last.top, line.top);
       last.bottom = Math.max(last.bottom, line.bottom);

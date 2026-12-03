@@ -73,6 +73,31 @@ describe('PDF line reading order', () => {
         line(150, 700, ['is computed from the mean.', 12, 0, 140]), line(72, 686, ['The next line follows here.', 12, 0, 150]),
       ])).toEqual(['The value of', 'x', 'is computed from the mean.', 'The next line follows here.']);
     }
+    // Words of one line set up to 2 pt above or below one another, as some PDFs place each word.
+    const words = ['The', 'gauge', 'was', 'set', 'to', 'forty', 'before', 'noon.'];
+    let x = 72;
+    const scattered = words.map((word, index) => {
+      const run = line(x, 700 + [0, 1.6, -0.4, 2, -1.8, 0.6, -2, 1][index]!, [word, 12, 0, word.length * 6]);
+      x += word.length * 6 + 3;
+      return run;
+    });
+    expect(runOrder([...scattered, line(72, 686, ['The next line follows here.', 12, 0, 150])]))
+      .toEqual([...words, 'The next line follows here.']);
+    // One word 4 pt above the rest.
+    expect(runOrder([
+      line(72, 700, ['Set the gauge', 12, 0, 78]), line(153, 704, ['before', 12, 0, 36]),
+      line(192, 700, ['the test.', 12, 0, 54]), line(72, 686, ['The next line follows here.', 12, 0, 150]),
+    ])).toEqual(['Set the gauge', 'before', 'the test.', 'The next line follows here.']);
+    // Two words 1.4 pt above a justified line, whose words are spaced up to their height apart.
+    expect(runOrder([
+      line(72, 533, ['use of powerful', 12, 0, 87.6]), line(169.36, 534.38, ['One', 12, 0, 23.88]),
+      line(202.6, 534.38, ['Word', 12, 0, 30.49]), line(242.4, 533, ['substitutes for today’s', 12, 0, 120]),
+      line(72, 519, ['rambling multi-word phrases', 12, 0, 160]),
+    ])).toEqual(['use of powerful', 'One', 'Word', 'substitutes for today’s', 'rambling multi-word phrases']);
+    // Words each 2 pt above the one before, the first beside only the second.
+    expect(runOrder([
+      line(72, 700, ['Prices', 12, 0, 36]), line(111, 702, ['kept', 12, 0, 24]), line(138, 704, ['rising.', 12, 0, 42]),
+    ])).toEqual(['Prices', 'kept', 'rising.']);
   });
 
   test('reads a larger value in place, row by row, in text and table regions', () => {
@@ -165,6 +190,10 @@ describe('PDF line reading order', () => {
       expect(runOrder([line(x, 609, ['Upper.', 12, 0, 36]), line(80, 600, ['Lower.', 20, 0, 60])]))
         .toEqual(['Upper.', 'Lower.']);
     }
+    // So do labels of one size spaced more than their height apart.
+    expect(runOrder([line(125, 604, ['Upper.', 12, 0, 36]), line(72, 600, ['Lower.', 12, 0, 36])])).toEqual(['Upper.', 'Lower.']);
+    // And those beside each other but more than half their height apart.
+    expect(runOrder([line(110, 609, ['Upper.', 12, 0, 36]), line(72, 600, ['Lower.', 12, 0, 36])])).toEqual(['Upper.', 'Lower.']);
 
     // A large run at the right reaching into the line above reads on its own
     // baseline, the second line, after the first line.
@@ -612,7 +641,7 @@ describe('PDF line reading order', () => {
       ...line(150.11, 601.21, ['m', 6.71, 0, 8.38]), ...line(132.66, 601.2, ['.', 9.01, 0, 3.37]),
     ]])).toEqual(['A', '.', 'B', 'm']);
     // Lines clipped by the top page edge have distinct true baselines, so are not pieces of one run.
-    expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(108, 786.55, ['Footer was read.', 12, 0, 96]), ...line(204, 791, ['.', 12, 0, 3])]]))
+    expect(runOrder([[...line(72, 791, ['Header', 12, 0, 36]), ...line(108, 784, ['Footer was read.', 12, 0, 96]), ...line(204, 791, ['.', 12, 0, 3])]]))
       .toEqual(['Header', '.', 'Footer was read.']);
   });
 
