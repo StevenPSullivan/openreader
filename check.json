@@ -1,10 +1,10 @@
 {
-  "revision": "2c446dbd9d17b1bc5ec789fa64ec24cd9437ce2b",
+  "revision": "76982f1cfbc5e7336898f2c2eeecd9e9d339e2b7",
   "project": "compute-worker",
   "tests": [
-    "packages/compute-worker/tests/compute/algorithms/pdf-line-reading-order.test.ts",
     "packages/compute-worker/tests/compute/algorithms/pdf-merge-text-with-regions.test.ts",
     "packages/compute-worker/tests/compute/algorithms/pdf-parse-normalize-text-items.test.ts",
-    "packages/compute-worker/tests/compute/algorithms/pdf-stitch-cross-page-blocks.test.ts"
+    "packages/compute-worker/tests/compute/algorithms/pdf-stitch-cross-page-blocks.test.ts",
+    "packages/compute-worker/tests/unit/pdf-inline-reading-order.test.ts"
   ]
 }
