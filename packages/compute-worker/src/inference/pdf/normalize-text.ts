@@ -36,7 +36,7 @@ function isSkewed(matrix: readonly number[]): boolean {
 
 // A text run's matrix as the reader sees the page, after its /Rotate, with y
 // pointing up as in the PDF's own text matrix.
-function viewTextMatrix(text: readonly number[], view: readonly number[]): number[] {
+function viewTextMatrix(text: readonly number[], view: readonly number[]): [number, number, number, number] {
   const [a = 1, b = 0, c = 0, d = 1] = text;
   const [va = 1, vb = 0, vc = 0, vd = 1] = view;
   return [
@@ -75,8 +75,9 @@ export function normalizeTextItemsForLayout(
       // Reject heavily skewed/rotated text runs (e.g. vertical margin labels
       // such as arXiv metadata) so they do not get merged into body blocks.
       // Keep text that the page's /Rotate turns upright for the reader, as on
-      // LaTeX landscape pages.
-      return !isSkewed(transform) || !isSkewed(viewTextMatrix(transform, viewport.transform));
+      // LaTeX landscape pages, but not upside down or mirrored.
+      const view = viewTextMatrix(transform, viewport.transform);
+      return !isSkewed(transform) || (!isSkewed(view) && view[0] > 0 && view[3] > 0);
     })
     .map((item) => {
       const origin = applyViewportTransform(

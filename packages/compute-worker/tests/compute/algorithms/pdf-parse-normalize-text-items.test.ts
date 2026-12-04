@@ -61,8 +61,12 @@ describe('normalizeTextItemsForLayout', () => {
     const pageNumber = makeTextItem('6', [11.9552, 0, 0, 11.9552, 42.112, 744.235], 5.9776);
     const label = makeTextItem('Table 4.', [0, 7.9701, -7.9701, 0, 53.577, 49.839], 26.9389);
     const caption = makeTextItem('An example landscape table.', [0, 7.9701, -7.9701, 0, 53.577, 78.771], 91.2736);
+    // Turned other ways, the page shows these upside down or mirrored; they stay out as on main.
+    const upsideDown = makeTextItem('Upside down', [0, -7.9701, 7.9701, 0, 300, 300]);
+    const mirrored = makeTextItem('Mirrored', [0, -7.9701, -7.9701, 0, 300, 400]);
+    const flipped = makeTextItem('Flipped', [0, 7.9701, 7.9701, 0, 300, 500]);
 
-    const normalized = normalizeTextItemsForLayout([pageNumber, label, caption], {
+    const normalized = normalizeTextItemsForLayout([pageNumber, label, caption, upsideDown, mirrored, flipped], {
       height: 595.276,
       transform: [0, 1, 1, 0, 0, 0],
     }, {
