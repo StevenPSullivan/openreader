@@ -1,5 +1,5 @@
 {
-  "revision": "8d335d8a06408336164d63023fefcfde3cd40e64",
+  "revision": "8fbabb983f3b3c392d123fd5257b56f4103fdd08",
   "project": "compute-worker",
   "tests": [
     "packages/compute-worker/tests/compute/algorithms/pdf-merge-text-with-regions.test.ts",
